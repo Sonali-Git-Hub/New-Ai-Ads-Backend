@@ -14,7 +14,7 @@ dotenv.config();
             process.exit(0);
         }
         
-        const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET || 'fallback', { expiresIn: '1h' });
+        const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
         
         console.log("Sending request...");
         const res = await axios.post('http://localhost:8080/api/projects/69ef4ce53338af4d30f818eb/analyze', 
