@@ -32,3 +32,30 @@ oldGeminiService.js
 gcp-key.json
 *-service-account*.json
 *-key*.json
+
+# ============================================================
+# SECRETS & CERTIFICATES — NEVER COMMIT THESE
+# ============================================================
+# Apple Pay & Apple Sign-In sensitive material
+*.p8
+*.cer
+*.pem
+*.csr
+AuthKey_*.p8
+apple-pay-*.key
+apple-pay-*.pem
+apple-pay-*.cer
+apple-pay-*.csr
+merchant_id.cer
+apple-pay-cert.cer
+apple-pay-merchant.key
+apple-pay-merchant-public.pem
+apple-pay-merchant-NEW.key
+apple-pay-merchant-NEW.csr
+
+# Cert output directory
+certs/apple-pay-merchant.*
+
+# Server logs (may contain secrets)
+server_output.log
+*.log
