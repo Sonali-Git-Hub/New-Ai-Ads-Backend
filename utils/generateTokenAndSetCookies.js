@@ -6,7 +6,10 @@ import jwt from "jsonwebtoken";
  */
 export default function generateTokenAndSetCookies(res, id, email, name, planType = 'basic', role = 'user') {
   try {
-    const secret = process.env.JWT_SECRET || 'fallback_secret';
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new Error("JWT_SECRET environment variable is missing.");
+    }
     const tokenEx = (process.env.TOKEN_EX || '7d').trim();
 
     const token = jwt.sign(

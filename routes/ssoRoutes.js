@@ -24,10 +24,11 @@ const router = express.Router();
 // ─── Shared SSO secret (must match AIMALL backend's SSO_SECRET) ─────────────────
 const getSsoSecret = () => {
   const secret = process.env.SSO_SECRET || process.env.JWT_SECRET;
-  if (!secret || secret === 'fallback_secret') {
-    console.warn('[SSO] WARNING: SSO_SECRET not set! Using insecure fallback.');
+  if (!secret) {
+    console.error('[SSO] ERROR: Neither SSO_SECRET nor JWT_SECRET environment variables are defined!');
+    throw new Error('SSO secret configuration is missing');
   }
-  return secret || 'sso_fallback_secret_CHANGE_ME';
+  return secret;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -41,11 +42,15 @@ router.post('/generate', async (req, res) => {
     return res.status(401).json({ error: 'Not authenticated' });
   }
 
-  const sessionToken = authHeader.slice(7);
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) {
+    console.error('[SSO] ERROR: JWT_SECRET environment variable is missing.');
+    return res.status(500).json({ error: 'Internal server configuration error' });
+  }
 
   let sessionPayload;
   try {
-    sessionPayload = jwt.verify(sessionToken, process.env.JWT_SECRET || 'fallback_secret');
+    sessionPayload = jwt.verify(sessionToken, jwtSecret);
   } catch (err) {
     return res.status(401).json({ error: 'Invalid or expired session token' });
   }

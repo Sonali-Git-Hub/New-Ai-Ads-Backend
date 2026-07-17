@@ -1,4 +1,4 @@
-import puppeteer from 'puppeteer';
+import { getBrowserInstance } from '../../../services/puppeteerPool.js';
 import fs from 'fs';
 import logger from '../../../utils/logger.js';
 
@@ -257,25 +257,25 @@ export const generatePrecedentPDF = async (precedentData, language = 'English') 
             launchOptions.args.push('--single-process');
         }
 
-        // Retry logic for browser launch
+        // Fetch shared browser from pool
         let launchError;
         for (let attempt = 1; attempt <= 2; attempt++) {
             try {
-                logger.info(`[PDFService] Launch attempt ${attempt}/2...`);
-                browser = await puppeteer.launch(launchOptions);
+                logger.info(`[PDFService] Fetch shared browser attempt ${attempt}/2...`);
+                browser = await getBrowserInstance(launchOptions);
                 break; 
             } catch (err) {
                 launchError = err;
-                logger.warn(`[PDFService] Launch attempt ${attempt} failed: ${err.message}`);
+                logger.warn(`[PDFService] Fetch shared browser attempt ${attempt} failed: ${err.message}`);
                 if (attempt === 1) await new Promise(r => setTimeout(r, 1000));
             }
         }
 
         if (!browser) {
-            throw new Error(`Failed to launch browser after 2 attempts: ${launchError?.message}`);
+            throw new Error(`Failed to obtain browser instance after 2 attempts: ${launchError?.message}`);
         }
 
-        logger.info(`[PDFService] Browser launched successfully (PID: ${browser.process()?.pid}). Opening page...`);
+        logger.info(`[PDFService] Shared browser obtained successfully. Opening page...`);
         const page = await browser.newPage();
         
         // Set viewport for consistent rendering
@@ -298,17 +298,17 @@ export const generatePrecedentPDF = async (precedentData, language = 'English') 
             }
         });
 
-        await browser.close();
+        await page.close();
         logger.info(`[PDFService] PDF generated successfully (${pdfBuffer.length} bytes)`);
         return pdfBuffer;
 
     } catch (error) {
-        if (browser) {
+        if (page) {
             try { 
-                logger.warn(`[PDFService] Error detected, attempting to close browser...`);
-                await browser.close(); 
+                logger.warn(`[PDFService] Error detected, attempting to close page...`);
+                await page.close(); 
             } catch (e) {
-                logger.error(`[PDFService] Failed to close browser: ${e.message}`);
+                logger.error(`[PDFService] Failed to close page: ${e.message}`);
             }
         }
         console.error("[PDF_SERVICE_ERROR]", error);
