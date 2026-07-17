@@ -3,7 +3,7 @@ import Subscription from '../models/Subscription.js';
 import User from '../models/User.js';
 import Plan from '../models/Plan.js';
 import { resend } from '../utils/Email.config.js';
-import puppeteer from 'puppeteer';
+import { getBrowserInstance } from './puppeteerPool.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -248,28 +248,32 @@ const generateInvoicePdfBuffer = async (invoice, plan, subscription) => {
             ]
         };
 
-        browser = await puppeteer.launch(launchOptions);
+        browser = await getBrowserInstance(launchOptions);
         const page = await browser.newPage();
-        await page.setViewport({ width: 794, height: 1122 });
-        await page.setContent(htmlContent, { waitUntil: 'load', timeout: 30000 });
-        const pdfBuffer = await page.pdf({
-            format: 'A4',
-            printBackground: true,
-            displayHeaderFooter: false,
-            margin: {
-                top: '20px',
-                right: '20px',
-                bottom: '40px',
-                left: '20px'
-            }
-        });
+        try {
+            await page.setViewport({ width: 794, height: 1122 });
+            await page.setContent(htmlContent, { waitUntil: 'load', timeout: 30000 });
+            const pdfBuffer = await page.pdf({
+                format: 'A4',
+                printBackground: true,
+                displayHeaderFooter: false,
+                margin: {
+                    top: '20px',
+                    right: '20px',
+                    bottom: '40px',
+                    left: '20px'
+                }
+            });
 
-        await browser.close();
-        return pdfBuffer;
-    } catch (err) {
-        if (browser) {
-            try { await browser.close(); } catch (e) {}
+            await page.close();
+            return pdfBuffer;
+        } catch (innerErr) {
+            if (page) {
+                try { await page.close(); } catch (e) {}
+            }
+            throw innerErr;
         }
+    } catch (err) {
         throw err;
     }
 };

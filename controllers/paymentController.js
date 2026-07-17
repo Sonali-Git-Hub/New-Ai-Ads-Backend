@@ -33,7 +33,7 @@ export const createOrder = async (req, res) => {
     res.status(501).json({ error: "Not Implemented - Use subscription API" });
 };
 
-import puppeteer from 'puppeteer';
+import { getBrowserInstance } from '../services/puppeteerPool.js';
 import Invoice from '../models/Invoice.js';
 import User from '../models/User.js';
 
@@ -235,20 +235,22 @@ export const downloadInvoicePdf = async (req, res) => {
         </html>
         `;
 
-        // Launch Puppeteer to generate PDF
-        const browser = await puppeteer.launch({ 
+        // Retrieve shared Puppeteer browser
+        const browser = await getBrowserInstance({ 
             headless: 'new', 
             args: ['--no-sandbox', '--disable-setuid-sandbox'] 
         });
         const page = await browser.newPage();
-        await page.setContent(htmlContent);
-        
-        const pdfBuffer = await page.pdf({ 
-            format: 'A4', 
-            printBackground: true 
-        });
-
-        await browser.close();
+        let pdfBuffer;
+        try {
+            await page.setContent(htmlContent);
+            pdfBuffer = await page.pdf({ 
+                format: 'A4', 
+                printBackground: true 
+            });
+        } finally {
+            await page.close();
+        }
 
         // Send PDF response
         res.setHeader('Content-Type', 'application/pdf');
