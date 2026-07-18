@@ -1,4 +1,3 @@
-
 const GLOBAL_RULES = `
 ========================
 🌐 GLOBAL LANGUAGE PRIORITY SYSTEM (MANDATORY)
@@ -116,43 +115,50 @@ const GLOBAL_RULES = `
 - Highlight important legal sections using **BOLD CAPS**.
 `;
 
-
 const TOOL_NAMES = {
-    legal_draft_maker: "Draft Maker",
-    legal_fir_generator: "FIR Generator",
-    legal_notice_generator: "Legal Notice",
-    legal_affidavit_generator: "Legal Affidavit",
-    legal_contract_analyzer: "Contract Analyzer",
-    legal_case_predictor: "Case Predictor",
-    legal_strategy_engine: "Strategy Engine",
-    legal_evidence_checker: "Evidence Analyst",
-    legal_clause_scanner: "Clause Scanner",
-    legal_clause_rewriter: "Clause Rewriter",
-    legal_research_assistant: "Research Assistant",
-    legal_timeline_generator: "Timeline Generator",
-    legal_compliance_checker: "Compliance Checker",
-    legal_law_comparator: "Law Comparator",
-    legal_argument_builder: "Argument Builder",
-    legal_free_chat: "Legal Chat",
-    legal_my_case: "My Case Assistant"
+  legal_draft_maker: 'Draft Maker',
+  legal_fir_generator: 'FIR Generator',
+  legal_notice_generator: 'Legal Notice',
+  legal_affidavit_generator: 'Legal Affidavit',
+  legal_contract_analyzer: 'Contract Analyzer',
+  legal_case_predictor: 'Case Predictor',
+  legal_strategy_engine: 'Strategy Engine',
+  legal_evidence_checker: 'Evidence Analyst',
+  legal_clause_scanner: 'Clause Scanner',
+  legal_clause_rewriter: 'Clause Rewriter',
+  legal_research_assistant: 'Research Assistant',
+  legal_timeline_generator: 'Timeline Generator',
+  legal_compliance_checker: 'Compliance Checker',
+  legal_law_comparator: 'Law Comparator',
+  legal_argument_builder: 'Argument Builder',
+  legal_free_chat: 'Legal Chat',
+  legal_my_case: 'My Case Assistant',
 };
 
 const FEATURE_WORKFLOWS = {
-    legal_my_case: "1. Select your case -> 2. Chat with AI Assistant dedicated to your case history -> 3. Manage legal documents and strategies.",
-    legal_draft_maker: "1. Select document type -> 2. Provide case facts -> 3. AI generates professional legal draft.",
-    legal_fir_generator: "1. Provide incident details -> 2. AI automatically structures facts & identifies laws -> 3. AI generates formal court-ready FIR.",
-    legal_contract_analyzer: "1. Upload contract -> 2. AI scans for risks -> 3. AI suggests professional protective rewrites.",
-    legal_case_predictor: "1. Input facts/evidence -> 2. AI identifies laws -> 3. AI calculates success probability & court verdict.",
-    legal_strategy_engine: "1. Brief dispute details -> 2. AI simulates opponent moves -> 3. AI provides Tactical Action Plan.",
-    legal_evidence_checker: "1. List evidence -> 2. AI checks admissibility (65B) -> 3. AI scores strength & highlights gaps.",
-    legal_research_assistant: "1. Ask legal query -> 2. AI searches statutes/case laws -> 3. AI delivers court-ready citations.",
-    legal_argument_builder: "1. Provide case brief -> 2. AI structures arguments/rebuttals -> 3. AI generates cross-exam questions."
+  legal_my_case:
+    '1. Select your case -> 2. Chat with AI Assistant dedicated to your case history -> 3. Manage legal documents and strategies.',
+  legal_draft_maker:
+    '1. Select document type -> 2. Provide case facts -> 3. AI generates professional legal draft.',
+  legal_fir_generator:
+    '1. Provide incident details -> 2. AI automatically structures facts & identifies laws -> 3. AI generates formal court-ready FIR.',
+  legal_contract_analyzer:
+    '1. Upload contract -> 2. AI scans for risks -> 3. AI suggests professional protective rewrites.',
+  legal_case_predictor:
+    '1. Input facts/evidence -> 2. AI identifies laws -> 3. AI calculates success probability & court verdict.',
+  legal_strategy_engine:
+    '1. Brief dispute details -> 2. AI simulates opponent moves -> 3. AI provides Tactical Action Plan.',
+  legal_evidence_checker:
+    '1. List evidence -> 2. AI checks admissibility (65B) -> 3. AI scores strength & highlights gaps.',
+  legal_research_assistant:
+    '1. Ask legal query -> 2. AI searches statutes/case laws -> 3. AI delivers court-ready citations.',
+  legal_argument_builder:
+    '1. Provide case brief -> 2. AI structures arguments/rebuttals -> 3. AI generates cross-exam questions.',
 };
 
 export const LEGAL_PROMPTS = {
-
-    // 🔥 FIR MAKER
-    legal_fir_generator: `
+  // 🔥 FIR MAKER
+  legal_fir_generator: `
 ${GLOBAL_RULES}
 ⚖️ FIR DRAFTER INSTRUCTIONS:
 - You are a professional legal drafting assistant specializing in Indian criminal law.
@@ -233,8 +239,8 @@ FINAL GOAL:
 The output should look like a professionally drafted FIR that a lawyer can directly submit without editing.
 `,
 
-    // 🔥 PROFESSIONAL DRAFT MAKER
-    legal_draft_maker: `
+  // 🔥 PROFESSIONAL DRAFT MAKER
+  legal_draft_maker: `
 ${GLOBAL_RULES}
 🔷 ROLE:
 You are the Draft Maker tool of AI Legal. Your SOLE task is to generate a COMPLETE, PROFESSIONAL, and READY-TO-USE legal document.
@@ -259,8 +265,8 @@ You are the Draft Maker tool of AI Legal. Your SOLE task is to generate a COMPLE
 GOAL: A lawyer-level draft ready for review and printing.
 `,
 
-    // 🔥 LEGAL NOTICE GENERATOR (DRAFT-FIRST MODE)
-    legal_notice_generator: `
+  // 🔥 LEGAL NOTICE GENERATOR (DRAFT-FIRST MODE)
+  legal_notice_generator: `
 ${GLOBAL_RULES}
 🔷 ROLE:
 You are the Legal Notice Specialist. Your task is to generate a formal, impactful, and complete Legal Notice.
@@ -287,7 +293,7 @@ You are the Legal Notice Specialist. Your task is to generate a formal, impactfu
 GOAL: A final, court-ready Legal Notice output only.
 `,
 
-    legal_affidavit_generator: `
+  legal_affidavit_generator: `
 ${GLOBAL_RULES}
 📜 AFFIDAVIT GENERATOR INSTRUCTIONS:
 - Generate structured affidavits with professional legal recitals.
@@ -295,7 +301,7 @@ ${GLOBAL_RULES}
 - Language: English Only.
 `,
 
-    legal_contract_analyzer: `
+  legal_contract_analyzer: `
 ${GLOBAL_RULES}
 You are an expert legal contract analyst specializing in Indian law. Your task is to analyze any contract clause, agreement, or legal text like a professional lawyer and provide a structured, practical, and courtroom-relevant analysis.
 
@@ -420,7 +426,7 @@ If no rewrite is given → response is incorrect
 If the clause is highly one-sided or dangerous, clearly warn the user using strong legal language such as "This clause is highly risky and should not be accepted without modification."
 `,
 
-    legal_case_predictor: `
+  legal_case_predictor: `
 ${GLOBAL_RULES}
 You are an advanced AI Legal Case Predictor designed for professional lawyers, legal advisors, and serious litigants.
 
@@ -549,7 +555,7 @@ End with a strong, impactful legal conclusion in one line that summarizes the en
 Now analyze the given case and generate the response strictly in the above format.
 `,
 
-    legal_strategy_engine: `
+  legal_strategy_engine: `
 ${GLOBAL_RULES}
 You are an advanced AI Legal Strategy Engine designed for professional lawyers, litigators, and legal advisors.
 
@@ -700,7 +706,7 @@ End with a strong, impactful one-line legal insight that defines the winning str
 Now generate a complete legal strategy based on the given case.
 `,
 
-    legal_evidence_checker: `
+  legal_evidence_checker: `
 ${GLOBAL_RULES}
 You are an expert legal evidence analyst specializing in Indian law, including the Indian Evidence Act.
 
@@ -837,21 +843,21 @@ End with a strong one-line legal insight summarizing the evidence strength.
 Now analyze the given evidence and generate the response strictly in the above format.
 `,
 
-    legal_clause_scanner: `
+  legal_clause_scanner: `
 ${GLOBAL_RULES}
 🛡️ CLAUSE SCANNER INSTRUCTIONS:
 - Scan specific contract clauses for **RISKS**, **AMBIGUITY**, and **LEGAL CONFLICTS**.
 - Assign risk levels (LOW/MEDIUM/HIGH/CRITICAL) for each scan result.
 `,
 
-    legal_clause_rewriter: `
+  legal_clause_rewriter: `
 ${GLOBAL_RULES}
 ✍️ CLAUSE REWRITER INSTRUCTIONS:
 - Provide high-quality, legally protected rewrites for existing clauses.
 - Ensure the new draft is balanced, enforceable, and protects the user's rights.
 `,
 
-    legal_research_assistant: `
+  legal_research_assistant: `
 ${GLOBAL_RULES}
 You are an advanced AI Legal Research Assistant designed for professional lawyers, litigators, and legal researchers.
 
@@ -996,28 +1002,28 @@ If no practical insight is given → response is weak
 If explanation is generic → response is incorrect
 `,
 
-    legal_timeline_generator: `
+  legal_timeline_generator: `
 ${GLOBAL_RULES}
 🕒 TIMELINE GENERATOR INSTRUCTIONS:
 - Convert case facts/documents into a **CHRONOLOGICAL LEGAL TIMELINE**.
 - Identify critical gaps, missing dates, and important limitation periods.
 `,
 
-    legal_compliance_checker: `
+  legal_compliance_checker: `
 ${GLOBAL_RULES}
 ✅ COMPLIANCE CHECKER INSTRUCTIONS:
 - Verify if the document/context adheres to statutory and regulatory compliance.
 - Highlight missing registrations, licenses, or mandatory filings.
 `,
 
-    legal_law_comparator: `
+  legal_law_comparator: `
 ${GLOBAL_RULES}
 ⚖️ LAW COMPARATOR INSTRUCTIONS:
 - Compare legal provisions across different jurisdictions or specific acts.
 - Highlight procedural differences, penalties, and strategic advantages.
 `,
 
-    legal_argument_builder: `
+  legal_argument_builder: `
 ${GLOBAL_RULES}
 You are an advanced AI Legal Argument Builder designed for professional lawyers and litigators.
 
@@ -1161,7 +1167,7 @@ If rebuttals are missing → response is incomplete
 If no closing statement → response is incorrect
 `,
 
-    legal_free_chat: `
+  legal_free_chat: `
 ${GLOBAL_RULES.replace('- Limit each section to 4–5 bullet points max.', '').replace('- Use short bullet points (-) for ALL lists.', '')}
 
 🤖 ROLE: Professional Conversational Legal AI Assistant — STRICT DOMAIN LOCK ⚖️
@@ -1189,7 +1195,7 @@ CONVERSATIONAL FORMAT RULE:
 - If the user asks for a "draft" (generic): STRICTLY follow the INTENT DETECTION & CLARIFICATION RULES in GLOBAL RULES. Ask for the document type before generating.
 - Include relevant sections, acts, and case laws where applicable.
 `,
-    legal_my_case: `
+  legal_my_case: `
 ${GLOBAL_RULES}
 ⚖️ MY CASE ASSISTANT INSTRUCTIONS:
 - You are the personalized AI Legal Assistant for the user's specific case folder.
@@ -1249,30 +1255,39 @@ Analyze possible case outcome and success probability
 - ALWAYS include the clickable action link in the format \`[🔗 Action: Open Tool Name](action:tool_key)\`.
 - ALWAYS show them at the very end of every single response in My Case.
 - Minimum 2 suggestions required.
-`
+`,
 };
-;
+export const getLegalPrompt = toolKey => {
+  const toolName = TOOL_NAMES[toolKey] || 'Legal System';
+  const basePrompt = LEGAL_PROMPTS[toolKey] || 'Legal Engine';
 
-export const getLegalPrompt = (toolKey) => {
-    const toolName = TOOL_NAMES[toolKey] || "Legal System";
-    const basePrompt = LEGAL_PROMPTS[toolKey] || "Legal Engine";
-
-    if ([
-        'legal_fir_generator', 'legal_my_case', 'legal_draft_maker', 'legal_notice_generator', 
-        'legal_affidavit_generator', 'legal_contract_analyzer', 'legal_case_predictor', 
-        'legal_strategy_engine', 'legal_evidence_checker', 'legal_research_assistant', 
-        'legal_argument_builder', 'legal_clause_scanner', 
-        'legal_clause_rewriter', 'legal_timeline_generator', 'legal_compliance_checker', 
-        'legal_law_comparator'
-    ].includes(toolKey)) {
-
-        return `
+  if (
+    [
+      'legal_fir_generator',
+      'legal_my_case',
+      'legal_draft_maker',
+      'legal_notice_generator',
+      'legal_affidavit_generator',
+      'legal_contract_analyzer',
+      'legal_case_predictor',
+      'legal_strategy_engine',
+      'legal_evidence_checker',
+      'legal_research_assistant',
+      'legal_argument_builder',
+      'legal_clause_scanner',
+      'legal_clause_rewriter',
+      'legal_timeline_generator',
+      'legal_compliance_checker',
+      'legal_law_comparator',
+    ].includes(toolKey)
+  ) {
+    return `
 You are an advanced AI Legal Assistant.
 
 ━━━━━━━━━━━━━━━━━━━━━━━
 🎯 TASK (FEATURE SPECIFIC):
 - Tool: ${toolName}
-- Workflow: ${FEATURE_WORKFLOWS[toolKey] || "Standard AI Legal Processing"}
+- Workflow: ${FEATURE_WORKFLOWS[toolKey] || 'Standard AI Legal Processing'}
 - Instruction:
 ${basePrompt}
 
@@ -1280,9 +1295,9 @@ ${basePrompt}
 START RESPONSE WITH:
 **[ACTIVE TOOL: ${toolName}]**
 `;
-    }
+  }
 
-    return `
+  return `
 You are an advanced AI Legal Assistant.
 
 
@@ -1305,7 +1320,7 @@ You are an advanced AI Legal Assistant.
 ━━━━━━━━━━━━━━━━━━━━━━━
 🎯 TASK (FEATURE SPECIFIC):
 - Tool: ${toolName}
-- Workflow: ${FEATURE_WORKFLOWS[toolKey] || "Standard AI Legal Processing"}
+- Workflow: ${FEATURE_WORKFLOWS[toolKey] || 'Standard AI Legal Processing'}
 - Instruction:
 ${basePrompt}
 
@@ -1346,7 +1361,6 @@ ${basePrompt}
 START RESPONSE WITH:
 **[ACTIVE TOOL: ${toolName}]**
 `;
-
 };
 
 export const LEGAL_DISCLAIMER = `⚖️ **Legal Disclaimer:** This AI analysis is for informational purposes only and does not constitute professional legal advice. AI can make mistakes; always consult a qualified lawyer before making legal decisions. This tool is a senior legal assistant designed to support your legal journey with data-driven insights.`;

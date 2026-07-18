@@ -8,13 +8,18 @@ const SocialMediaPostSchema = new mongoose.Schema({
   content: {
     hook: String,
     caption: String,
-    hashtags: [String]
+    hashtags: [String],
   },
   visualUrl: { type: String }, // Links to GCS output
-  status: { type: String, enum: ['Pending', 'Processing', 'Generated', 'Failed'], default: 'Pending' },
+  status: {
+    type: String,
+    enum: ['Pending', 'Processing', 'Generated', 'Failed'],
+    default: 'Pending',
+  },
   planType: { type: String, enum: ['Low', 'Medium', 'High'] },
   createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
+  updatedAt: { type: Date, default: Date.now },
 });
 
-export default mongoose.models.SocialMediaPost || mongoose.model('SocialMediaPost', SocialMediaPostSchema);
+export default mongoose.models.SocialMediaPost ||
+  mongoose.model('SocialMediaPost', SocialMediaPostSchema);

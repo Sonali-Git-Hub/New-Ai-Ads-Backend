@@ -18,7 +18,7 @@ export const fetchBrandAssets = async (req, res) => {
     const { url } = req.body;
 
     if (!url) {
-      return res.status(400).json({ error: "Website URL is required." });
+      return res.status(400).json({ error: 'Website URL is required.' });
     }
 
     console.log(`[Real Magic] Synthesizing DNA for: ${url}`);
@@ -26,7 +26,7 @@ export const fetchBrandAssets = async (req, res) => {
     // Process Identity (Stage 1 logic but as a read-only fetch)
     const result = await brandProcessor.processBrandIdentity({
       websiteUrl: url,
-      manualDescription: "" // Empty for pure fetch
+      manualDescription: '', // Empty for pure fetch
     });
 
     const dna = result.structuredIdentity;
@@ -47,19 +47,18 @@ export const fetchBrandAssets = async (req, res) => {
       logoUrl: dna.logo_url || null,
       faviconUrl: result.webData?.faviconUrl || result.webData?.favicon || null,
       domain: url.replace(/^https?:\/\//, '').split('/')[0],
-      success: true
+      success: true,
     });
 
     // 🚀 Deduct Credits
     if (req.creditMeta) {
       await subscriptionService.deductCreditsFromMeta(req.creditMeta);
     }
-
   } catch (error) {
     logger.error(`[Real Magic] Synthesis failed: ${error.message}`);
     res.status(500).json({
-      error: "AI Synthesis failed. Please manually enter brand details.",
-      details: error.message
+      error: 'AI Synthesis failed. Please manually enter brand details.',
+      details: error.message,
     });
   }
 };
@@ -76,84 +75,99 @@ export const quickAnalysis = async (req, res) => {
 
     if (files.length === 0) {
       console.warn(`[Real Magic] QuickAnalysis called without files.`);
-      return res.status(400).json({ success: false, error: "No files uploaded" });
+      return res.status(400).json({ success: false, error: 'No files uploaded' });
     }
 
-    console.log(`[Real Magic] Analyzing DNA for ${files.length} files. Workspace: ${workspaceId || 'None'}`);
+    console.log(
+      `[Real Magic] Analyzing DNA for ${files.length} files. Workspace: ${workspaceId || 'None'}`
+    );
 
-    const { extractColorsFromLogo, parseBrandDocument } = await import('../services/brandProcessor.service.js');
+    const { extractColorsFromLogo, parseBrandDocument } =
+      await import('../services/brandProcessor.service.js');
     const { AskVertexRaw } = await import('../services/vertex.service.js');
 
-    let allParsedText = "";
+    let allParsedText = '';
     let allColors = [];
     let gcsUrls = [];
 
     // Process all files in parallel
-    await Promise.all(files.map(async (file) => {
-      let gcsUrl = null;
+    await Promise.all(
+      files.map(async file => {
+        let gcsUrl = null;
 
-      console.log(`[Quick Analysis] Processing file: ${file.originalname} (${file.mimetype})`);
+        console.log(`[Quick Analysis] Processing file: ${file.originalname} (${file.mimetype})`);
 
-      // 1. PERSISTENT STORAGE
-      if (workspaceId && workspaceId !== 'undefined' && workspaceId !== 'null') {
-        try {
-          const brand = await BrandProfile.findOne({ workspaceId });
-          const safeBrandName = brand?.companyName 
-            ? brand.companyName.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase() 
-            : workspaceId;
+        // 1. PERSISTENT STORAGE
+        if (workspaceId && workspaceId !== 'undefined' && workspaceId !== 'null') {
+          try {
+            const brand = await BrandProfile.findOne({ workspaceId });
+            const safeBrandName = brand?.companyName
+              ? brand.companyName.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase()
+              : workspaceId;
 
-          const folder = file.mimetype.startsWith('image/')
-            ? `brands/${safeBrandName}/logo`
-            : `brands/${safeBrandName}/guidelines`;
+            const folder = file.mimetype.startsWith('image/')
+              ? `brands/${safeBrandName}/logo`
+              : `brands/${safeBrandName}/guidelines`;
 
-          const uploadRes = await uploadToGCS(file, folder);
-          gcsUrl = uploadRes.url;
-          gcsUrls.push(gcsUrl);
+            const uploadRes = await uploadToGCS(file, folder);
+            gcsUrl = uploadRes.url;
+            gcsUrls.push(gcsUrl);
 
-          console.log(`[Quick Analysis] Uploaded ${file.originalname} to GCS: ${gcsUrl}`);
+            console.log(`[Quick Analysis] Uploaded ${file.originalname} to GCS: ${gcsUrl}`);
 
-          await new UploadAsset({
-            workspaceId,
-            assetType: file.mimetype.startsWith('image/') ? 'logo' : 'overview',
-            gcsUrl,
-            fileName: file.originalname,
-            mimeType: file.mimetype
-          }).save();
+            await new UploadAsset({
+              workspaceId,
+              assetType: file.mimetype.startsWith('image/') ? 'logo' : 'overview',
+              gcsUrl,
+              fileName: file.originalname,
+              mimeType: file.mimetype,
+            }).save();
 
-          if (brand) {
-            if (file.mimetype.startsWith('image/')) {
-              brand.logoUrl = gcsUrl;
-              console.log(`[Quick Analysis] Updated Brand logoUrl: ${gcsUrl}`);
-            } else {
-              brand.companyOverviewFileUrl = gcsUrl; // Legacy support
-              if (!brand.companyOverviewFileUrls) brand.companyOverviewFileUrls = [];
-              if (!brand.companyOverviewFileUrls.includes(gcsUrl)) {
-                brand.companyOverviewFileUrls.push(gcsUrl);
+            if (brand) {
+              if (file.mimetype.startsWith('image/')) {
+                brand.logoUrl = gcsUrl;
+                console.log(`[Quick Analysis] Updated Brand logoUrl: ${gcsUrl}`);
+              } else {
+                brand.companyOverviewFileUrl = gcsUrl; // Legacy support
+                if (!brand.companyOverviewFileUrls) brand.companyOverviewFileUrls = [];
+                if (!brand.companyOverviewFileUrls.includes(gcsUrl)) {
+                  brand.companyOverviewFileUrls.push(gcsUrl);
+                }
+                console.log(
+                  `[Quick Analysis] Added to Brand companyOverviewFileUrls. Count: ${brand.companyOverviewFileUrls.length}`
+                );
               }
-              console.log(`[Quick Analysis] Added to Brand companyOverviewFileUrls. Count: ${brand.companyOverviewFileUrls.length}`);
+              await brand.save();
             }
-            await brand.save();
+          } catch (uploadErr) {
+            console.error(
+              `[Quick Analysis] Upload/Persistence failed for ${file.originalname}: ${uploadErr.message}`
+            );
           }
-        } catch (uploadErr) {
-          console.error(`[Quick Analysis] Upload/Persistence failed for ${file.originalname}: ${uploadErr.message}`);
         }
-      }
 
-      // 2. EXTRACTION
-      if (file.mimetype.startsWith('image/')) {
-        const colors = await extractColorsFromLogo(file.buffer);
-        allColors = [...allColors, ...colors];
-        console.log(`[Quick Analysis] Extracted ${colors.length} colors from logo: ${file.originalname}`);
-      } else {
-        const text = await parseBrandDocument(file.buffer, file.mimetype);
-        if (text) {
-           allParsedText += `\nFILE: ${file.originalname}\n${text}\n---\n`;
-           console.log(`[Quick Analysis] Parsed ${text.length} chars from document: ${file.originalname}`);
+        // 2. EXTRACTION
+        if (file.mimetype.startsWith('image/')) {
+          const colors = await extractColorsFromLogo(file.buffer);
+          allColors = [...allColors, ...colors];
+          console.log(
+            `[Quick Analysis] Extracted ${colors.length} colors from logo: ${file.originalname}`
+          );
         } else {
-           console.warn(`[Quick Analysis] Parsing returned no text for document: ${file.originalname}`);
+          const text = await parseBrandDocument(file.buffer, file.mimetype);
+          if (text) {
+            allParsedText += `\nFILE: ${file.originalname}\n${text}\n---\n`;
+            console.log(
+              `[Quick Analysis] Parsed ${text.length} chars from document: ${file.originalname}`
+            );
+          } else {
+            console.warn(
+              `[Quick Analysis] Parsing returned no text for document: ${file.originalname}`
+            );
+          }
         }
-      }
-    }));
+      })
+    );
 
     // Deduplicate colors
     allColors = [...new Set(allColors)];
@@ -176,11 +190,11 @@ export const quickAnalysis = async (req, res) => {
       try {
         const aiRes = await AskVertexRaw(aiPrompt);
         const dna = JSON.parse(aiRes.replace(/```json|```/g, ''));
-        responseData = { 
+        responseData = {
           ...responseData,
           brandName: dna.brandName,
           extractedBrandSummary: dna.summary,
-          toneOfVoice: dna.tone
+          toneOfVoice: dna.tone,
         };
         console.log(`[Real Magic] DNA Synthesis complete for: ${dna.brandName}`);
       } catch (aiErr) {

@@ -19,18 +19,18 @@ const SELLER_STATE = process.env.SELLER_STATE || 'Maharashtra';
  * Log failures to a dedicated file for subsequent retries
  */
 const logFailure = (paymentId, type, errorDetails) => {
-    try {
-        const logsDir = path.join(__dirname, '..', 'logs');
-        if (!fs.existsSync(logsDir)) {
-            fs.mkdirSync(logsDir, { recursive: true });
-        }
-        const logPath = path.join(logsDir, 'invoice_failures.log');
-        const entry = `${new Date().toISOString()} | PaymentID: ${paymentId || 'N/A'} | Type: ${type} | Error: ${errorDetails}\n`;
-        fs.appendFileSync(logPath, entry);
-        console.error(`[INVOICE FAILURE LOGGED] ${entry.trim()}`);
-    } catch (e) {
-        console.error("Failed to write to failure log file:", e.message);
+  try {
+    const logsDir = path.join(__dirname, '..', 'logs');
+    if (!fs.existsSync(logsDir)) {
+      fs.mkdirSync(logsDir, { recursive: true });
     }
+    const logPath = path.join(logsDir, 'invoice_failures.log');
+    const entry = `${new Date().toISOString()} | PaymentID: ${paymentId || 'N/A'} | Type: ${type} | Error: ${errorDetails}\n`;
+    fs.appendFileSync(logPath, entry);
+    console.error(`[INVOICE FAILURE LOGGED] ${entry.trim()}`);
+  } catch (e) {
+    console.error('Failed to write to failure log file:', e.message);
+  }
 };
 
 /**
@@ -38,35 +38,36 @@ const logFailure = (paymentId, type, errorDetails) => {
  * Returns a Buffer of the generated PDF.
  */
 const generateInvoicePdfBuffer = async (invoice, plan, subscription) => {
-    let browser;
-    try {
-        const taxDetailsHtml = invoice.igst > 0 
-            ? `<div class="row"><div>IGST (18%):</div><div>₹${invoice.igst.toFixed(2)}</div></div>`
-            : invoice.gstPercentage > 0 
-              ? `<div class="row"><div>CGST (9%):</div><div>₹${invoice.cgst.toFixed(2)}</div></div>
+  let browser;
+  try {
+    const taxDetailsHtml =
+      invoice.igst > 0
+        ? `<div class="row"><div>IGST (18%):</div><div>₹${invoice.igst.toFixed(2)}</div></div>`
+        : invoice.gstPercentage > 0
+          ? `<div class="row"><div>CGST (9%):</div><div>₹${invoice.cgst.toFixed(2)}</div></div>
                  <div class="row"><div>SGST (9%):</div><div>₹${invoice.sgst.toFixed(2)}</div></div>`
-              : `<div class="row"><div>GST (0% - Exempt):</div><div>₹0.00</div></div>`;
+          : `<div class="row"><div>GST (0% - Exempt):</div><div>₹0.00</div></div>`;
 
-        let addressLines = [];
-        if (invoice.billingDetails.addressLine1) {
-            addressLines.push(invoice.billingDetails.addressLine1);
-        }
-        let cityStateZip = '';
-        if (invoice.billingDetails.city) cityStateZip += invoice.billingDetails.city;
-        if (invoice.billingDetails.state) {
-            cityStateZip += (cityStateZip ? ', ' : '') + invoice.billingDetails.state;
-        }
-        if (invoice.billingDetails.postalCode) {
-            cityStateZip += (cityStateZip ? ' - ' : '') + invoice.billingDetails.postalCode;
-        }
-        if (cityStateZip) {
-            addressLines.push(cityStateZip);
-        }
-        addressLines.push(invoice.billingDetails.country || 'IN');
+    let addressLines = [];
+    if (invoice.billingDetails.addressLine1) {
+      addressLines.push(invoice.billingDetails.addressLine1);
+    }
+    let cityStateZip = '';
+    if (invoice.billingDetails.city) cityStateZip += invoice.billingDetails.city;
+    if (invoice.billingDetails.state) {
+      cityStateZip += (cityStateZip ? ', ' : '') + invoice.billingDetails.state;
+    }
+    if (invoice.billingDetails.postalCode) {
+      cityStateZip += (cityStateZip ? ' - ' : '') + invoice.billingDetails.postalCode;
+    }
+    if (cityStateZip) {
+      addressLines.push(cityStateZip);
+    }
+    addressLines.push(invoice.billingDetails.country || 'IN');
 
-        const addressHtml = addressLines.map(line => `<div>${line}</div>`).join('');
+    const addressHtml = addressLines.map(line => `<div>${line}</div>`).join('');
 
-        const htmlContent = `
+    const htmlContent = `
         <!DOCTYPE html>
         <html>
         <head>
@@ -231,266 +232,292 @@ const generateInvoicePdfBuffer = async (invoice, plan, subscription) => {
         </html>
         `;
 
-        let executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-        const launchOptions = {
-            headless: 'shell',
-            executablePath,
-            args: [
-                '--no-sandbox', 
-                '--disable-setuid-sandbox',
-                '--disable-dev-shm-usage',
-                '--disable-gpu',
-                '--disable-software-rasterizer',
-                '--disable-extensions',
-                '--font-render-hinting=none',
-                '--hide-scrollbars',
-                '--mute-audio',
-            ]
-        };
+    let executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+    const launchOptions = {
+      headless: 'shell',
+      executablePath,
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--disable-software-rasterizer',
+        '--disable-extensions',
+        '--font-render-hinting=none',
+        '--hide-scrollbars',
+        '--mute-audio',
+      ],
+    };
 
-        browser = await getBrowserInstance(launchOptions);
-        const page = await browser.newPage();
+    browser = await getBrowserInstance(launchOptions);
+    const page = await browser.newPage();
+    try {
+      await page.setViewport({ width: 794, height: 1122 });
+      await page.setContent(htmlContent, { waitUntil: 'load', timeout: 30000 });
+      const pdfBuffer = await page.pdf({
+        format: 'A4',
+        printBackground: true,
+        displayHeaderFooter: false,
+        margin: {
+          top: '20px',
+          right: '20px',
+          bottom: '40px',
+          left: '20px',
+        },
+      });
+
+      await page.close();
+      return pdfBuffer;
+    } catch (innerErr) {
+      if (page) {
         try {
-            await page.setViewport({ width: 794, height: 1122 });
-            await page.setContent(htmlContent, { waitUntil: 'load', timeout: 30000 });
-            const pdfBuffer = await page.pdf({
-                format: 'A4',
-                printBackground: true,
-                displayHeaderFooter: false,
-                margin: {
-                    top: '20px',
-                    right: '20px',
-                    bottom: '40px',
-                    left: '20px'
-                }
-            });
-
-            await page.close();
-            return pdfBuffer;
-        } catch (innerErr) {
-            if (page) {
-                try { await page.close(); } catch (e) {}
-            }
-            throw innerErr;
-        }
-    } catch (err) {
-        throw err;
+          await page.close();
+        } catch (e) {}
+      }
+      throw innerErr;
     }
+  } catch (err) {
+    throw err;
+  }
 };
 
 /**
  * Creates an invoice in the database, sends email confirmations, and prints to console.
- * 
+ *
  * @param {string} subscriptionId - The ID of the newly created subscription
  * @param {object} clientBillingDetails - Billing info passed from frontend checkout
  * @param {string} [gatewayOverride=null] - The exact payment gateway used
  * @param {number} [amountOverride=null] - The exact amount paid in INR
  * @returns {Promise<object>} The generated Invoice document
  */
-export const createInvoice = async (subscriptionId, clientBillingDetails, gatewayOverride = null, amountOverride = null) => {
-    let paymentIdForLog = 'N/A';
-    try {
-        console.log(`[INVOICE] Starting invoice generation for subscription: ${subscriptionId}...`);
-        
-        // 1. Fetch Subscription, User, and Plan details
-        const subscription = await Subscription.findById(subscriptionId).populate('planId');
-        if (!subscription) throw new Error('Subscription not found');
-        
-        paymentIdForLog = subscription.paymentId;
+export const createInvoice = async (
+  subscriptionId,
+  clientBillingDetails,
+  gatewayOverride = null,
+  amountOverride = null
+) => {
+  let paymentIdForLog = 'N/A';
+  try {
+    console.log(`[INVOICE] Starting invoice generation for subscription: ${subscriptionId}...`);
 
-        // Prevent duplicate invoice creation for the same paymentId
-        if (subscription.paymentId && !subscription.paymentId.startsWith('mock_')) {
-            const existing = await Invoice.findOne({ paymentId: subscription.paymentId });
-            if (existing) {
-                console.log(`[INVOICE] Duplicate invoice check passed. Invoice already exists for payment: ${subscription.paymentId}`);
-                return existing;
-            }
-        }
+    // 1. Fetch Subscription, User, and Plan details
+    const subscription = await Subscription.findById(subscriptionId).populate('planId');
+    if (!subscription) throw new Error('Subscription not found');
 
-        const user = await User.findById(subscription.userId);
-        if (!user) throw new Error('User not found');
+    paymentIdForLog = subscription.paymentId;
 
-        const plan = subscription.planId;
-        if (!plan) throw new Error('Plan not found');
-
-        // Check if it is a free plan or a manually/mock assigned subscription
-        const isFreePlan = (subscription.billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly) === 0;
-        const isMockPayment = !subscription.paymentId || subscription.paymentId.startsWith('mock_') || subscription.paymentId === 'manual' || subscription.paymentId === 'free';
-
-        if (isFreePlan || isMockPayment) {
-            console.log(`[INVOICE SKIP] Skipping invoice generation for subscription ${subscriptionId} (Free plan or mock/manual payment).`);
-            return null; // Return null instead of generating invoice doc
-        }
-
-        // 2. Resolve Billing Details
-        const billingDetails = {
-            name: clientBillingDetails?.billingName || clientBillingDetails?.name || user.name || 'Valued Customer',
-            companyName: clientBillingDetails?.companyName || '',
-            gstin: clientBillingDetails?.gstin || '',
-            addressLine1: clientBillingDetails?.addressLine1 || '',
-            city: clientBillingDetails?.city || '',
-            state: clientBillingDetails?.state || '',
-            postalCode: clientBillingDetails?.postalCode || '',
-            country: clientBillingDetails?.country || 'IN'
-        };
-
-        // Save billing details back to user profile for future reference
-        user.billingDetails = billingDetails;
-        await user.save();
-
-        // 3. Perform GST Calculations
-        const basePrice = subscription.billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly;
-        let baseAmount = 0;
-        let totalGst = 0;
-        let totalAmountPaid = 0;
-        let gstPercentage = 18;
-
-        if (amountOverride !== null && amountOverride !== undefined) {
-            // Use the actual paid amount directly (calculate backward)
-            totalAmountPaid = Number(amountOverride);
-            baseAmount = Math.round((totalAmountPaid / 1.18) * 100) / 100;
-            totalGst = Math.round((totalAmountPaid - baseAmount) * 100) / 100;
-        } else {
-            // Default plan-based calculation
-            if (plan.isGstInclusive) {
-                totalAmountPaid = basePrice;
-                baseAmount = Math.round((basePrice / 1.18) * 100) / 100;
-                totalGst = Math.round((totalAmountPaid - baseAmount) * 100) / 100;
-            } else {
-                baseAmount = basePrice;
-                totalGst = Math.round((basePrice * 0.18) * 100) / 100;
-                totalAmountPaid = Math.round((basePrice + totalGst) * 100) / 100;
-            }
-        }
-
-        let cgst = 0;
-        let sgst = 0;
-        let igst = 0;
-
-        const buyerCountry = (billingDetails.country || '').trim().toUpperCase();
-        const buyerState = (billingDetails.state || '').trim().toLowerCase();
-        const sellerStateNormalized = SELLER_STATE.trim().toLowerCase();
-
-        if (buyerCountry === 'IN' || buyerCountry === 'INDIA') {
-            gstPercentage = 18;
-            if (buyerState === sellerStateNormalized) {
-                // Same State split (9% CGST + 9% SGST)
-                cgst = Math.round((totalGst / 2) * 100) / 100;
-                sgst = Math.round((totalGst / 2) * 100) / 100;
-            } else {
-                // Different State (18% IGST)
-                igst = totalGst;
-            }
-        } else {
-            // International client - tax exempt
-            gstPercentage = 0;
-            totalGst = 0;
-            cgst = 0;
-            sgst = 0;
-            igst = 0;
-            totalAmountPaid = basePrice;
-            baseAmount = basePrice;
-        }
-
-        // 4. Generate Unique Invoice Number (INV-YYYY-XXXXXX)
-        const currentYear = new Date().getFullYear();
-        const startOfYear = new Date(currentYear, 0, 1);
-        const endOfYear = new Date(currentYear, 11, 31, 23, 59, 59);
-
-        const count = await Invoice.countDocuments({
-            createdAt: { $gte: startOfYear, $lte: endOfYear }
-        });
-        const sequence = String(count + 1).padStart(6, '0');
-        const invoiceNumber = `INV-${currentYear}-${sequence}`;
-
-        // Determine Payment Gateway
-        let paymentGateway = gatewayOverride || 'razorpay';
-        if (!gatewayOverride && subscription.paymentId) {
-            const pid = subscription.paymentId.toLowerCase();
-            if (pid.startsWith('ch_') || pid.startsWith('py_') || pid.startsWith('pay_')) {
-                paymentGateway = 'razorpay';
-            } else if (pid.startsWith('pay-') || pid.startsWith('paypal-') || pid.includes('pp-') || pid.length > 15) {
-                if (!pid.startsWith('pay_')) {
-                    paymentGateway = 'paypal';
-                }
-            }
-        }
-
-        // 5. Initialize Invoice Record in DB
-        const invoice = new Invoice({
-            invoiceNumber,
-            userId: user._id,
-            subscriptionId: subscription._id,
-            planId: plan._id,
-            planPrice: basePrice,
-            paymentGateway,
-            paymentId: subscription.paymentId || 'mock_payment_id',
-            paymentStatus: 'captured',
-            billingDetails,
-            baseAmount,
-            cgst,
-            sgst,
-            igst,
-            gstPercentage,
-            gstAmount: totalGst,
-            totalAmount: totalAmountPaid,
-            currency: 'INR'
-        });
-
-        // 6. Set invoice URL dynamically pointing to the secure download endpoint (On-demand dynamic PDF generation)
-        invoice.invoiceUrl = `/api/payment/invoice/${subscription._id}`;
-
-        // Save invoice to database
-        await invoice.save();
-
-        console.log(`\n======================================================`);
-        console.log(`[INVOICE SUCCESS] Generated ${invoiceNumber}`);
-        console.log(`------------------------------------------------------`);
-        console.log(`Client:       ${billingDetails.name} (${user.email})`);
-        console.log(`Plan:         ${plan.planName} (${subscription.billingCycle})`);
-        console.log(`Tax Type:     ${plan.isGstInclusive ? 'Inclusive' : 'Exclusive'}`);
-        console.log(`Base Price:   ₹${baseAmount}`);
-        console.log(`GST Amount:   ₹${totalGst} (${gstPercentage}%)`);
-        console.log(`Total Paid:   ₹${totalAmountPaid}`);
-        console.log(`PDF URL:      ${invoice.invoiceUrl}`);
-        console.log(`======================================================\n`);
-
-        // 7. Dispatch Confirmation Emails with attachments
-        try {
-            await sendInvoiceEmailWithAttachment(user, invoice, plan, subscription, pdfBuffer);
-        } catch (emailErr) {
-            logFailure(subscription.paymentId, 'EMAIL_DISPATCH', emailErr.message);
-        }
-
-        return invoice;
-    } catch (error) {
-        console.error('[INVOICE ERROR] Failed to create invoice:', error.message);
-        logFailure(paymentIdForLog, 'CREATE_INVOICE_FLOW', error.message);
-        throw error;
+    // Prevent duplicate invoice creation for the same paymentId
+    if (subscription.paymentId && !subscription.paymentId.startsWith('mock_')) {
+      const existing = await Invoice.findOne({ paymentId: subscription.paymentId });
+      if (existing) {
+        console.log(
+          `[INVOICE] Duplicate invoice check passed. Invoice already exists for payment: ${subscription.paymentId}`
+        );
+        return existing;
+      }
     }
+
+    const user = await User.findById(subscription.userId);
+    if (!user) throw new Error('User not found');
+
+    const plan = subscription.planId;
+    if (!plan) throw new Error('Plan not found');
+
+    // Check if it is a free plan or a manually/mock assigned subscription
+    const isFreePlan =
+      (subscription.billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly) === 0;
+    const isMockPayment =
+      !subscription.paymentId ||
+      subscription.paymentId.startsWith('mock_') ||
+      subscription.paymentId === 'manual' ||
+      subscription.paymentId === 'free';
+
+    if (isFreePlan || isMockPayment) {
+      console.log(
+        `[INVOICE SKIP] Skipping invoice generation for subscription ${subscriptionId} (Free plan or mock/manual payment).`
+      );
+      return null; // Return null instead of generating invoice doc
+    }
+
+    // 2. Resolve Billing Details
+    const billingDetails = {
+      name:
+        clientBillingDetails?.billingName ||
+        clientBillingDetails?.name ||
+        user.name ||
+        'Valued Customer',
+      companyName: clientBillingDetails?.companyName || '',
+      gstin: clientBillingDetails?.gstin || '',
+      addressLine1: clientBillingDetails?.addressLine1 || '',
+      city: clientBillingDetails?.city || '',
+      state: clientBillingDetails?.state || '',
+      postalCode: clientBillingDetails?.postalCode || '',
+      country: clientBillingDetails?.country || 'IN',
+    };
+
+    // Save billing details back to user profile for future reference
+    user.billingDetails = billingDetails;
+    await user.save();
+
+    // 3. Perform GST Calculations
+    const basePrice = subscription.billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly;
+    let baseAmount = 0;
+    let totalGst = 0;
+    let totalAmountPaid = 0;
+    let gstPercentage = 18;
+
+    if (amountOverride !== null && amountOverride !== undefined) {
+      // Use the actual paid amount directly (calculate backward)
+      totalAmountPaid = Number(amountOverride);
+      baseAmount = Math.round((totalAmountPaid / 1.18) * 100) / 100;
+      totalGst = Math.round((totalAmountPaid - baseAmount) * 100) / 100;
+    } else {
+      // Default plan-based calculation
+      if (plan.isGstInclusive) {
+        totalAmountPaid = basePrice;
+        baseAmount = Math.round((basePrice / 1.18) * 100) / 100;
+        totalGst = Math.round((totalAmountPaid - baseAmount) * 100) / 100;
+      } else {
+        baseAmount = basePrice;
+        totalGst = Math.round(basePrice * 0.18 * 100) / 100;
+        totalAmountPaid = Math.round((basePrice + totalGst) * 100) / 100;
+      }
+    }
+
+    let cgst = 0;
+    let sgst = 0;
+    let igst = 0;
+
+    const buyerCountry = (billingDetails.country || '').trim().toUpperCase();
+    const buyerState = (billingDetails.state || '').trim().toLowerCase();
+    const sellerStateNormalized = SELLER_STATE.trim().toLowerCase();
+
+    if (buyerCountry === 'IN' || buyerCountry === 'INDIA') {
+      gstPercentage = 18;
+      if (buyerState === sellerStateNormalized) {
+        // Same State split (9% CGST + 9% SGST)
+        cgst = Math.round((totalGst / 2) * 100) / 100;
+        sgst = Math.round((totalGst / 2) * 100) / 100;
+      } else {
+        // Different State (18% IGST)
+        igst = totalGst;
+      }
+    } else {
+      // International client - tax exempt
+      gstPercentage = 0;
+      totalGst = 0;
+      cgst = 0;
+      sgst = 0;
+      igst = 0;
+      totalAmountPaid = basePrice;
+      baseAmount = basePrice;
+    }
+
+    // 4. Generate Unique Invoice Number (INV-YYYY-XXXXXX)
+    const currentYear = new Date().getFullYear();
+    const startOfYear = new Date(currentYear, 0, 1);
+    const endOfYear = new Date(currentYear, 11, 31, 23, 59, 59);
+
+    const count = await Invoice.countDocuments({
+      createdAt: { $gte: startOfYear, $lte: endOfYear },
+    });
+    const sequence = String(count + 1).padStart(6, '0');
+    const invoiceNumber = `INV-${currentYear}-${sequence}`;
+
+    // Determine Payment Gateway
+    let paymentGateway = gatewayOverride || 'razorpay';
+    if (!gatewayOverride && subscription.paymentId) {
+      const pid = subscription.paymentId.toLowerCase();
+      if (pid.startsWith('ch_') || pid.startsWith('py_') || pid.startsWith('pay_')) {
+        paymentGateway = 'razorpay';
+      } else if (
+        pid.startsWith('pay-') ||
+        pid.startsWith('paypal-') ||
+        pid.includes('pp-') ||
+        pid.length > 15
+      ) {
+        if (!pid.startsWith('pay_')) {
+          paymentGateway = 'paypal';
+        }
+      }
+    }
+
+    // 5. Initialize Invoice Record in DB
+    const invoice = new Invoice({
+      invoiceNumber,
+      userId: user._id,
+      subscriptionId: subscription._id,
+      planId: plan._id,
+      planPrice: basePrice,
+      paymentGateway,
+      paymentId: subscription.paymentId || 'mock_payment_id',
+      paymentStatus: 'captured',
+      billingDetails,
+      baseAmount,
+      cgst,
+      sgst,
+      igst,
+      gstPercentage,
+      gstAmount: totalGst,
+      totalAmount: totalAmountPaid,
+      currency: 'INR',
+    });
+
+    // 6. Set invoice URL dynamically pointing to the secure download endpoint (On-demand dynamic PDF generation)
+    invoice.invoiceUrl = `/api/payment/invoice/${subscription._id}`;
+
+    // Save invoice to database
+    await invoice.save();
+
+    console.log(`\n======================================================`);
+    console.log(`[INVOICE SUCCESS] Generated ${invoiceNumber}`);
+    console.log(`------------------------------------------------------`);
+    console.log(`Client:       ${billingDetails.name} (${user.email})`);
+    console.log(`Plan:         ${plan.planName} (${subscription.billingCycle})`);
+    console.log(`Tax Type:     ${plan.isGstInclusive ? 'Inclusive' : 'Exclusive'}`);
+    console.log(`Base Price:   ₹${baseAmount}`);
+    console.log(`GST Amount:   ₹${totalGst} (${gstPercentage}%)`);
+    console.log(`Total Paid:   ₹${totalAmountPaid}`);
+    console.log(`PDF URL:      ${invoice.invoiceUrl}`);
+    console.log(`======================================================\n`);
+
+    // 7. Dispatch Confirmation Emails with attachments
+    try {
+      await sendInvoiceEmailWithAttachment(user, invoice, plan, subscription, pdfBuffer);
+    } catch (emailErr) {
+      logFailure(subscription.paymentId, 'EMAIL_DISPATCH', emailErr.message);
+    }
+
+    return invoice;
+  } catch (error) {
+    console.error('[INVOICE ERROR] Failed to create invoice:', error.message);
+    logFailure(paymentIdForLog, 'CREATE_INVOICE_FLOW', error.message);
+    throw error;
+  }
 };
 
 /**
  * Dispatch verification and purchase confirmation emails with attachments
  */
 const sendInvoiceEmailWithAttachment = async (user, invoice, plan, subscription, pdfBuffer) => {
-    try {
-        const validityPeriod = `${new Date(subscription.subscriptionStart).toLocaleDateString('en-IN')} to ${new Date(subscription.renewalDate).toLocaleDateString('en-IN')}`;
-        
-        const taxDetailsHtml = invoice.igst > 0 
-            ? `<p style="margin: 5px 0;"><strong>IGST (18%):</strong> ₹${invoice.igst.toFixed(2)}</p>`
-            : invoice.gstPercentage > 0 
-              ? `<p style="margin: 5px 0;"><strong>CGST (9%):</strong> ₹${invoice.cgst.toFixed(2)}</p>
-                 <p style="margin: 5px 0;"><strong>SGST (9%):</strong> ₹${invoice.sgst.toFixed(2)}</p>`
-              : `<p style="margin: 5px 0;"><strong>GST (0% - Exempt):</strong> ₹0.00</p>`;
+  try {
+    const validityPeriod = `${new Date(subscription.subscriptionStart).toLocaleDateString('en-IN')} to ${new Date(subscription.renewalDate).toLocaleDateString('en-IN')}`;
 
-        const addressHtml = `
+    const taxDetailsHtml =
+      invoice.igst > 0
+        ? `<p style="margin: 5px 0;"><strong>IGST (18%):</strong> ₹${invoice.igst.toFixed(2)}</p>`
+        : invoice.gstPercentage > 0
+          ? `<p style="margin: 5px 0;"><strong>CGST (9%):</strong> ₹${invoice.cgst.toFixed(2)}</p>
+                 <p style="margin: 5px 0;"><strong>SGST (9%):</strong> ₹${invoice.sgst.toFixed(2)}</p>`
+          : `<p style="margin: 5px 0;"><strong>GST (0% - Exempt):</strong> ₹0.00</p>`;
+
+    const addressHtml = `
             <p style="margin: 2px 0;">${invoice.billingDetails.addressLine1}</p>
             <p style="margin: 2px 0;">${invoice.billingDetails.city}, ${invoice.billingDetails.state} - ${invoice.billingDetails.postalCode}</p>
             <p style="margin: 2px 0;">${invoice.billingDetails.country}</p>
         `;
 
-        const emailContent = `
+    const emailContent = `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px;">
                 <div style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); padding: 25px; border-radius: 10px 10px 0 0; text-align: center; color: white;">
                     <h1 style="margin: 0; font-size: 24px; font-weight: bold;">Payment Successful</h1>
@@ -566,32 +593,34 @@ const sendInvoiceEmailWithAttachment = async (user, invoice, plan, subscription,
             </div>
         `;
 
-        // 1. Send Invoice to Customer (Optional PDF attachment)
-        const emailParams = {
-            from: `AISA™ Billing <${SENDER_EMAIL}>`,
-            to: [user.email],
-            subject: `🧾 Invoice for AISA™ ${plan.planName} Upgrade - ${invoice.invoiceNumber}`,
-            html: emailContent,
-        };
+    // 1. Send Invoice to Customer (Optional PDF attachment)
+    const emailParams = {
+      from: `AISA™ Billing <${SENDER_EMAIL}>`,
+      to: [user.email],
+      subject: `🧾 Invoice for AISA™ ${plan.planName} Upgrade - ${invoice.invoiceNumber}`,
+      html: emailContent,
+    };
 
-        if (pdfBuffer) {
-            emailParams.attachments = [
-                {
-                    filename: `${invoice.invoiceNumber}.pdf`,
-                    content: pdfBuffer
-                }
-            ];
-        }
+    if (pdfBuffer) {
+      emailParams.attachments = [
+        {
+          filename: `${invoice.invoiceNumber}.pdf`,
+          content: pdfBuffer,
+        },
+      ];
+    }
 
-        await resend.emails.send(emailParams);
-        console.log(`[EMAIL SERVICE] Invoice email sent to customer: ${user.email} (Attachment: ${pdfBuffer ? 'Yes' : 'No'})`);
+    await resend.emails.send(emailParams);
+    console.log(
+      `[EMAIL SERVICE] Invoice email sent to customer: ${user.email} (Attachment: ${pdfBuffer ? 'Yes' : 'No'})`
+    );
 
-        // 2. Send Notification to Admin/Owner
-        await resend.emails.send({
-            from: `AISA™ Alerts <${SENDER_EMAIL}>`,
-            to: [ADMIN_EMAIL],
-            subject: `💰 New Upgrade Purchase! ₹${invoice.totalAmount.toFixed(2)} from ${user.email}`,
-            html: `
+    // 2. Send Notification to Admin/Owner
+    await resend.emails.send({
+      from: `AISA™ Alerts <${SENDER_EMAIL}>`,
+      to: [ADMIN_EMAIL],
+      subject: `💰 New Upgrade Purchase! ₹${invoice.totalAmount.toFixed(2)} from ${user.email}`,
+      html: `
                 <h3>New Subscription Upgrade Alert!</h3>
                 <p><strong>Customer:</strong> ${user.name} (${user.email})</p>
                 <p><strong>Plan Purchased:</strong> AISA™ ${plan.planName} (${subscription.billingCycle})</p>
@@ -599,12 +628,11 @@ const sendInvoiceEmailWithAttachment = async (user, invoice, plan, subscription,
                 <p><strong>Total Amount:</strong> ₹${invoice.totalAmount.toFixed(2)} (Base: ₹${invoice.baseAmount.toFixed(2)}, GST: ₹${invoice.gstAmount.toFixed(2)} [${invoice.gstPercentage}%])</p>
                 <p><strong>Gateway ID:</strong> ${invoice.paymentId}</p>
                 <p><a href="${process.env.FRONTEND_URL || 'https://aisa24.com'}/dashboard/admin">View in Admin Panel</a></p>
-            `
-        });
-        console.log(`[EMAIL SERVICE] Admin purchase alert sent successfully.`);
-
-    } catch (err) {
-        console.error('[EMAIL SERVICE ERROR] Failed to send invoice emails:', err.message);
-        throw err;
-    }
+            `,
+    });
+    console.log(`[EMAIL SERVICE] Admin purchase alert sent successfully.`);
+  } catch (err) {
+    console.error('[EMAIL SERVICE ERROR] Failed to send invoice emails:', err.message);
+    throw err;
+  }
 };

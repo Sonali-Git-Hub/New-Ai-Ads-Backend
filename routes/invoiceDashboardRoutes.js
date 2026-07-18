@@ -7,20 +7,24 @@ import User from '../models/User.js';
 const router = express.Router();
 
 router.get('/', async (req, res) => {
-    try {
-        const secret = req.query.secret || req.cookies?.invoice_secret;
-        const dashboardSecret = process.env.INVOICE_DASHBOARD_SECRET || 'aisa_admin_invoice_2026';
+  try {
+    const secret = req.query.secret || req.cookies?.invoice_secret;
+    const dashboardSecret = process.env.INVOICE_DASHBOARD_SECRET || 'aisa_admin_invoice_2026';
 
-        // Check if user is authorized (secret param OR admin user from session/cookie)
-        let isAuthorized = (secret === dashboardSecret);
-        
-        // If not matching secret, check if they are logged in as admin
-        if (!isAuthorized && req.user && (req.user.role === 'admin' || req.user.email === 'admin@uwo24.com')) {
-            isAuthorized = true;
-        }
+    // Check if user is authorized (secret param OR admin user from session/cookie)
+    let isAuthorized = secret === dashboardSecret;
 
-        if (!isAuthorized) {
-            return res.status(403).send(`
+    // If not matching secret, check if they are logged in as admin
+    if (
+      !isAuthorized &&
+      req.user &&
+      (req.user.role === 'admin' || req.user.email === 'admin@uwo24.com')
+    ) {
+      isAuthorized = true;
+    }
+
+    if (!isAuthorized) {
+      return res.status(403).send(`
                 <!DOCTYPE html>
                 <html>
                 <head>
@@ -90,25 +94,25 @@ router.get('/', async (req, res) => {
                 </body>
                 </html>
             `);
-        }
+    }
 
-        // Fetch invoices
-        const invoices = await Invoice.find({})
-            .populate('userId', 'name email')
-            .populate({
-                path: 'subscriptionId',
-                populate: { path: 'planId', select: 'planName' }
-            })
-            .sort({ createdAt: -1 });
+    // Fetch invoices
+    const invoices = await Invoice.find({})
+      .populate('userId', 'name email')
+      .populate({
+        path: 'subscriptionId',
+        populate: { path: 'planId', select: 'planName' },
+      })
+      .sort({ createdAt: -1 });
 
-        // Calculate statistics
-        const totalInvoices = invoices.length;
-        const totalPaid = invoices.reduce((acc, inv) => acc + (inv.totalAmount || 0), 0);
-        const totalBase = invoices.reduce((acc, inv) => acc + (inv.baseAmount || 0), 0);
-        const totalGst = invoices.reduce((acc, inv) => acc + (inv.gstAmount || 0), 0);
+    // Calculate statistics
+    const totalInvoices = invoices.length;
+    const totalPaid = invoices.reduce((acc, inv) => acc + (inv.totalAmount || 0), 0);
+    const totalBase = invoices.reduce((acc, inv) => acc + (inv.baseAmount || 0), 0);
+    const totalGst = invoices.reduce((acc, inv) => acc + (inv.gstAmount || 0), 0);
 
-        // Generate dashboard HTML
-        const html = `
+    // Generate dashboard HTML
+    const html = `
         <!DOCTYPE html>
         <html>
         <head>
@@ -437,16 +441,29 @@ router.get('/', async (req, res) => {
                                 </tr>
                             </thead>
                             <tbody>
-                                ${invoices.map(inv => {
-                                    const clientName = inv.billingDetails?.name || inv.userId?.name || 'Valued Customer';
+                                ${invoices
+                                  .map(inv => {
+                                    const clientName =
+                                      inv.billingDetails?.name ||
+                                      inv.userId?.name ||
+                                      'Valued Customer';
                                     const clientEmail = inv.userId?.email || 'N/A';
-                                    const planName = inv.subscriptionId?.planId?.planName || 'Premium Plan';
-                                    const formattedDate = new Date(inv.invoiceDate || inv.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+                                    const planName =
+                                      inv.subscriptionId?.planId?.planName || 'Premium Plan';
+                                    const formattedDate = new Date(
+                                      inv.invoiceDate || inv.createdAt
+                                    ).toLocaleDateString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    });
                                     const subtotal = inv.baseAmount || 0;
                                     const gst = inv.gstAmount || 0;
                                     const total = inv.totalAmount || 0;
-                                    const invoicePdfUrl = inv.invoiceUrl || `/api/payment/invoice/${inv.subscriptionId?._id || ''}`;
-                                    
+                                    const invoicePdfUrl =
+                                      inv.invoiceUrl ||
+                                      `/api/payment/invoice/${inv.subscriptionId?._id || ''}`;
+
                                     return `
                                     <tr class="invoice-row">
                                         <td class="search-target-inv">
@@ -481,13 +498,18 @@ router.get('/', async (req, res) => {
                                         </td>
                                     </tr>
                                     `;
-                                }).join('')}
+                                  })
+                                  .join('')}
                                 
-                                ${invoices.length === 0 ? `
+                                ${
+                                  invoices.length === 0
+                                    ? `
                                 <tr>
                                     <td colspan="7" class="no-results">No invoices found. Succeed a transaction to display billing reports here.</td>
                                 </tr>
-                                ` : ''}
+                                `
+                                    : ''
+                                }
                             </tbody>
                         </table>
                         
@@ -530,12 +552,12 @@ router.get('/', async (req, res) => {
         </body>
         </html>
         `;
-        res.setHeader('Content-Type', 'text/html');
-        res.status(200).send(html);
-    } catch (error) {
-        console.error('[DASHBOARD ERROR]', error);
-        res.status(500).send(`Server Error: ${error.message}`);
-    }
+    res.setHeader('Content-Type', 'text/html');
+    res.status(200).send(html);
+  } catch (error) {
+    console.error('[DASHBOARD ERROR]', error);
+    res.status(500).send(`Server Error: ${error.message}`);
+  }
 });
 
 export default router;

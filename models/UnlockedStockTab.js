@@ -1,10 +1,10 @@
 import mongoose from 'mongoose';
 
 const unlockedStockTabSchema = new mongoose.Schema({
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    symbol: { type: String, required: true, uppercase: true, trim: true, index: true },
-    tab: { type: String, required: true, index: true }, // e.g. 'intraday', 'news', 'historical', 'advisory', 'research', 'graham-analysis', 'kiyosaki-analysis'
-    createdAt: { type: Date, default: Date.now }
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  symbol: { type: String, required: true, uppercase: true, trim: true, index: true },
+  tab: { type: String, required: true, index: true }, // e.g. 'intraday', 'news', 'historical', 'advisory', 'research', 'graham-analysis', 'kiyosaki-analysis'
+  createdAt: { type: Date, default: Date.now },
 });
 
 // Compound index to quickly look up stock tab unlock status per user

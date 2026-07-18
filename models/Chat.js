@@ -1,29 +1,34 @@
 import mongoose from 'mongoose';
 
-const ChatSchema = new mongoose.Schema({
+const ChatSchema = new mongoose.Schema(
+  {
     chatName: {
-        type: String,
-        trim: true,
-        required: true
+      type: String,
+      trim: true,
+      required: true,
     },
     isGroupChat: {
-        type: Boolean,
-        default: false
+      type: Boolean,
+      default: false,
     },
-    users: [{
+    users: [
+      {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
-    }],
+        ref: 'User',
+      },
+    ],
     latestMessage: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Message'
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Message',
     },
     groupAdmin: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
-    }
-}, {
-    timestamps: true
-});
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
 
 export default mongoose.model('Chat', ChatSchema);

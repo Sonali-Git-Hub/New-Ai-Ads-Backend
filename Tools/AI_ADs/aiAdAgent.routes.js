@@ -1,6 +1,10 @@
 import express from 'express';
 import { verifyToken } from '../middleware/authorization.js';
-import { configureAiAdAgent, getAiAdPosts, getAiAdStatus } from '../controllers/aiAdAgent.controller.js';
+import {
+  configureAiAdAgent,
+  getAiAdPosts,
+  getAiAdStatus,
+} from '../controllers/aiAdAgent.controller.js';
 
 const router = express.Router();
 

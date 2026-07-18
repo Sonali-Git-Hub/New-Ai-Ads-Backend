@@ -134,24 +134,24 @@ A high-end editorial close-up of a stylish young man (same face and hairstyle as
  * @param {string} userPrompt - The raw user prompt.
  * @returns {Promise<string>} - The refined prompt for the image generator.
  */
-export const refineAdvancedImagePrompt = async (userPrompt) => {
-    try {
-        console.log(`[Image Controller] Refining prompt: "${userPrompt}"`);
-        
-        const refinedPrompt = await askOpenAI(userPrompt, null, {
-            systemInstruction: IMAGE_CONTROLLER_SYSTEM_PROMPT
-        });
+export const refineAdvancedImagePrompt = async userPrompt => {
+  try {
+    console.log(`[Image Controller] Refining prompt: "${userPrompt}"`);
 
-        if (refinedPrompt) {
-            console.log(`[Image Controller] Refined output: "${refinedPrompt.substring(0, 100)}..."`);
-            return refinedPrompt;
-        }
+    const refinedPrompt = await askOpenAI(userPrompt, null, {
+      systemInstruction: IMAGE_CONTROLLER_SYSTEM_PROMPT,
+    });
 
-        return userPrompt; // Fallback
-    } catch (error) {
-        console.error(`[Image Controller] Refinement failed: ${error.message}`);
-        return userPrompt; // Fallback to original
+    if (refinedPrompt) {
+      console.log(`[Image Controller] Refined output: "${refinedPrompt.substring(0, 100)}..."`);
+      return refinedPrompt;
     }
+
+    return userPrompt; // Fallback
+  } catch (error) {
+    console.error(`[Image Controller] Refinement failed: ${error.message}`);
+    return userPrompt; // Fallback to original
+  }
 };
 
 /**
@@ -160,54 +160,65 @@ export const refineAdvancedImagePrompt = async (userPrompt) => {
  * @param {string} imageUrl - Reference image URL.
  * @returns {Promise<string>} - Refined instruction for the image editor.
  */
-export const refineAdvancedEditPrompt = async (userEditText, imageUrl = "", imageBase64 = null) => {
-    try {
-        console.log(`[Image Editor Controller] Refining edit request: "${userEditText}" (Image: ${!!imageUrl || !!imageBase64})`);
+export const refineAdvancedEditPrompt = async (userEditText, imageUrl = '', imageBase64 = null) => {
+  try {
+    console.log(
+      `[Image Editor Controller] Refining edit request: "${userEditText}" (Image: ${!!imageUrl || !!imageBase64})`
+    );
 
-        const compositePrompt = `
+    const compositePrompt = `
 USER EDIT REQUEST: ${userEditText}
 
 Describe the original image scene (subjects, position, background, lighting) and then provide your refined technical instruction according to the rules.
 `;
 
-        const refinedInstruction = await askOpenAI(compositePrompt, null, {
-            systemInstruction: IMAGE_EDIT_CONTROLLER_SYSTEM_PROMPT,
-            image: imageBase64 || imageUrl
-        });
+    const refinedInstruction = await askOpenAI(compositePrompt, null, {
+      systemInstruction: IMAGE_EDIT_CONTROLLER_SYSTEM_PROMPT,
+      image: imageBase64 || imageUrl,
+    });
 
-        if (refinedInstruction) {
-            console.log(`[Image Editor Controller] Refined output received.`);
-            
-            // Extract JSON if present
-            let cleanPrompt = refinedInstruction;
-            let config = null;
-            
-            try {
-                // Remove potential markdown code block wrappers
-                const jsonMatch = refinedInstruction.match(/\{[\s\S]*?\}/);
-                if (jsonMatch) {
-                    config = JSON.parse(jsonMatch[0]);
-                    cleanPrompt = refinedInstruction.replace(/```json|```/g, '').replace(jsonMatch[0], '').trim();
-                    // Clean up any remaining labels or formatting
-                    cleanPrompt = cleanPrompt.replace(/^Refined Prompt:\s*/i, '').replace(/^- /g, '').trim();
-                }
-            } catch (e) {
-                console.warn("[Image Editor Controller] Failed to parse JSON config from response", e.message);
-            }
+    if (refinedInstruction) {
+      console.log(`[Image Editor Controller] Refined output received.`);
 
-            // FALLBACK: If extraction left us with an empty prompt, use the user's original text
-            if (!cleanPrompt || cleanPrompt.trim().length === 0) {
-                cleanPrompt = userEditText;
-            }
+      // Extract JSON if present
+      let cleanPrompt = refinedInstruction;
+      let config = null;
 
-            return { prompt: cleanPrompt, config };
+      try {
+        // Remove potential markdown code block wrappers
+        const jsonMatch = refinedInstruction.match(/\{[\s\S]*?\}/);
+        if (jsonMatch) {
+          config = JSON.parse(jsonMatch[0]);
+          cleanPrompt = refinedInstruction
+            .replace(/```json|```/g, '')
+            .replace(jsonMatch[0], '')
+            .trim();
+          // Clean up any remaining labels or formatting
+          cleanPrompt = cleanPrompt
+            .replace(/^Refined Prompt:\s*/i, '')
+            .replace(/^- /g, '')
+            .trim();
         }
+      } catch (e) {
+        console.warn(
+          '[Image Editor Controller] Failed to parse JSON config from response',
+          e.message
+        );
+      }
 
-        return { prompt: userEditText, config: null }; // Fallback
-    } catch (error) {
-        console.error(`[Image Editor Controller] Refinement failed: ${error.message}`);
-        return { prompt: userEditText, config: null }; // Fallback to original
+      // FALLBACK: If extraction left us with an empty prompt, use the user's original text
+      if (!cleanPrompt || cleanPrompt.trim().length === 0) {
+        cleanPrompt = userEditText;
+      }
+
+      return { prompt: cleanPrompt, config };
     }
+
+    return { prompt: userEditText, config: null }; // Fallback
+  } catch (error) {
+    console.error(`[Image Editor Controller] Refinement failed: ${error.message}`);
+    return { prompt: userEditText, config: null }; // Fallback to original
+  }
 };
 
 export const FOLLOW_UP_PROMPTS_SYSTEM_PROMPT = `
@@ -227,29 +238,41 @@ STRICT RULES:
  * @returns {Promise<Array<string>>} - Array of follow-up prompts.
  */
 export const generateFollowUpPrompts = async (userPrompt, imageUrl = null) => {
-    try {
-        console.log(`[Image Controller] Generating follow-up prompts for: "${userPrompt}"`);
-        
-        let promptArgs = `Original user prompt:\n"${userPrompt}"`;
-        if (imageUrl) {
-            promptArgs += `\nThe generated image is attached. Please base your suggestions on the visual details in the generated image AND the original prompt.`;
-        }
+  try {
+    console.log(`[Image Controller] Generating follow-up prompts for: "${userPrompt}"`);
 
-        const response = await askOpenAI(promptArgs, null, {
-            systemInstruction: FOLLOW_UP_PROMPTS_SYSTEM_PROMPT,
-            image: imageUrl
-        });
-
-        if (response) {
-            // Parse numbered list into an array of strings and strip surrounding quotes
-            const prompts = response.split('\n')
-                .map(line => line.replace(/^\d+\.\s*/, '').replace(/^-+\s*/, '').replace(/^"+|"+$/g, '').trim())
-                .filter(line => line.length > 0 && !line.toLowerCase().includes("here is") && !line.toLowerCase().includes("sure"));
-            return prompts.slice(0, 4); // Extra safety
-        }
-        return [];
-    } catch (error) {
-        console.error(`[Image Controller] Follow-up prompt generation failed: ${error.message}`);
-        return [];
+    let promptArgs = `Original user prompt:\n"${userPrompt}"`;
+    if (imageUrl) {
+      promptArgs += `\nThe generated image is attached. Please base your suggestions on the visual details in the generated image AND the original prompt.`;
     }
+
+    const response = await askOpenAI(promptArgs, null, {
+      systemInstruction: FOLLOW_UP_PROMPTS_SYSTEM_PROMPT,
+      image: imageUrl,
+    });
+
+    if (response) {
+      // Parse numbered list into an array of strings and strip surrounding quotes
+      const prompts = response
+        .split('\n')
+        .map(line =>
+          line
+            .replace(/^\d+\.\s*/, '')
+            .replace(/^-+\s*/, '')
+            .replace(/^"+|"+$/g, '')
+            .trim()
+        )
+        .filter(
+          line =>
+            line.length > 0 &&
+            !line.toLowerCase().includes('here is') &&
+            !line.toLowerCase().includes('sure')
+        );
+      return prompts.slice(0, 4); // Extra safety
+    }
+    return [];
+  } catch (error) {
+    console.error(`[Image Controller] Follow-up prompt generation failed: ${error.message}`);
+    return [];
+  }
 };

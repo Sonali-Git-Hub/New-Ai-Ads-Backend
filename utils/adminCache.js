@@ -21,15 +21,15 @@ const store = new Map(); // key → { data, expiresAt, freshAt }
  * Get a cached value.
  * @returns { hit: boolean, data: any, stale: boolean }
  */
-export const cacheGet = (key) => {
-    const entry = store.get(key);
-    if (!entry) return { hit: false };
-    const now = Date.now();
-    if (now > entry.expiresAt) {
-        store.delete(key);
-        return { hit: false };
-    }
-    return { hit: true, data: entry.data, stale: now > entry.freshAt };
+export const cacheGet = key => {
+  const entry = store.get(key);
+  if (!entry) return { hit: false };
+  const now = Date.now();
+  if (now > entry.expiresAt) {
+    store.delete(key);
+    return { hit: false };
+  }
+  return { hit: true, data: entry.data, stale: now > entry.freshAt };
 };
 
 /**
@@ -40,29 +40,29 @@ export const cacheGet = (key) => {
  * @param {number} freshSeconds     — stale-while-revalidate window (default = ttl/2)
  */
 export const cacheSet = (key, data, ttlSeconds = 300, freshSeconds = null) => {
-    const now = Date.now();
-    store.set(key, {
-        data,
-        expiresAt: now + ttlSeconds * 1000,
-        freshAt:   now + (freshSeconds ?? Math.floor(ttlSeconds / 2)) * 1000,
-    });
+  const now = Date.now();
+  store.set(key, {
+    data,
+    expiresAt: now + ttlSeconds * 1000,
+    freshAt: now + (freshSeconds ?? Math.floor(ttlSeconds / 2)) * 1000,
+  });
 };
 
 /** Manually invalidate a key or all keys matching a prefix */
-export const cacheInvalidate = (keyOrPrefix) => {
-    for (const k of store.keys()) {
-        if (k === keyOrPrefix || k.startsWith(keyOrPrefix)) {
-            store.delete(k);
-        }
+export const cacheInvalidate = keyOrPrefix => {
+  for (const k of store.keys()) {
+    if (k === keyOrPrefix || k.startsWith(keyOrPrefix)) {
+      store.delete(k);
     }
+  }
 };
 
 /** Returns cache stats for debugging */
 export const cacheStats = () => ({
-    keys: store.size,
-    entries: [...store.entries()].map(([k, v]) => ({
-        key: k,
-        expiresIn: Math.round((v.expiresAt - Date.now()) / 1000) + 's',
-        stale: Date.now() > v.freshAt,
-    })),
+  keys: store.size,
+  entries: [...store.entries()].map(([k, v]) => ({
+    key: k,
+    expiresIn: Math.round((v.expiresAt - Date.now()) / 1000) + 's',
+    stale: Date.now() > v.freshAt,
+  })),
 });

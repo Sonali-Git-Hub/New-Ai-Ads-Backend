@@ -6,8 +6,8 @@ export const sendForReview = async (req, res) => {
   try {
     const { postId } = req.params;
     const { workspaceId, note } = req.body;
-    const userId = req.user?._id; 
-    
+    const userId = req.user?._id;
+
     const result = await reviewService.sendForReview(postId, workspaceId, userId, note);
     res.json({ success: true, ...result });
   } catch (error) {
@@ -68,8 +68,14 @@ export const schedulePost = async (req, res) => {
   try {
     const { postId } = req.params;
     const { workspaceId, platform, scheduledFor, timezone } = req.body;
-    
-    const scheduleItem = await reviewService.schedulePost(postId, workspaceId, platform, scheduledFor, timezone);
+
+    const scheduleItem = await reviewService.schedulePost(
+      postId,
+      workspaceId,
+      platform,
+      scheduledFor,
+      timezone
+    );
     res.json({ success: true, scheduleItem });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -79,11 +85,13 @@ export const schedulePost = async (req, res) => {
 export const getReviewQueue = async (req, res) => {
   try {
     const { workspaceId } = req.params;
-    const posts = await GeneratedPost.find({ 
-      workspaceId, 
-      status: 'in_review' 
-    }).populate('primaryAssetId').sort({ updatedAt: -1 });
-    
+    const posts = await GeneratedPost.find({
+      workspaceId,
+      status: 'in_review',
+    })
+      .populate('primaryAssetId')
+      .sort({ updatedAt: -1 });
+
     res.json({ success: true, posts });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -93,10 +101,12 @@ export const getReviewQueue = async (req, res) => {
 export const getSchedule = async (req, res) => {
   try {
     const { workspaceId } = req.params;
-    const items = await ScheduleItem.find({ 
-      workspaceId 
-    }).populate('postId').sort({ scheduledFor: 1 });
-    
+    const items = await ScheduleItem.find({
+      workspaceId,
+    })
+      .populate('postId')
+      .sort({ scheduledFor: 1 });
+
     res.json({ success: true, items });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

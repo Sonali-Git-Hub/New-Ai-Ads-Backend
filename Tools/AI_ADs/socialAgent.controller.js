@@ -29,7 +29,7 @@ export const createWorkspace = async (req, res) => {
       workspaceName: workspaceName || 'My Workspace',
       selectedPlatforms: selectedPlatforms || [],
       planType: planType || 'Low',
-      isPersonalProfile: isPersonalProfile || false
+      isPersonalProfile: isPersonalProfile || false,
     });
     await workspace.save();
 
@@ -45,10 +45,22 @@ export const createWorkspace = async (req, res) => {
 export const completeOnboarding = async (req, res) => {
   try {
     const {
-      workspaceId, customName, role, industry,
-      contentCreationTime, postingFrequency, adsComfortLevel, biggestChallenge,
-      website, brandName, businessDescription, brandColors, fontFamily, targetEthnicity, logoUrl,
-      noWebsite
+      workspaceId,
+      customName,
+      role,
+      industry,
+      contentCreationTime,
+      postingFrequency,
+      adsComfortLevel,
+      biggestChallenge,
+      website,
+      brandName,
+      businessDescription,
+      brandColors,
+      fontFamily,
+      targetEthnicity,
+      logoUrl,
+      noWebsite,
     } = req.body;
 
     const effectiveBrandName = brandName || customName;
@@ -67,8 +79,10 @@ export const completeOnboarding = async (req, res) => {
           'onboarding.adsComfortLevel': adsComfortLevel,
           'onboarding.biggestChallenge': biggestChallenge,
           'onboarding.website': website,
-          workspaceName: effectiveBrandName ? `${effectiveBrandName}'s Workspace` : `${customName}'s Workspace`
-        }
+          workspaceName: effectiveBrandName
+            ? `${effectiveBrandName}'s Workspace`
+            : `${customName}'s Workspace`,
+        },
       },
       { new: true }
     );
@@ -84,7 +98,7 @@ export const completeOnboarding = async (req, res) => {
       brandProfile.companyName = effectiveBrandName;
       // Keep workspace name in sync with brand name
       await SocialAgentWorkspace.findByIdAndUpdate(workspaceId, {
-        workspaceName: effectiveBrandName
+        workspaceName: effectiveBrandName,
       });
     }
 
@@ -97,7 +111,9 @@ export const completeOnboarding = async (req, res) => {
     if (brandColors) {
       brandProfile.brandColors = Array.isArray(brandColors)
         ? brandColors
-        : (typeof brandColors === 'string' ? JSON.parse(brandColors) : []);
+        : typeof brandColors === 'string'
+          ? JSON.parse(brandColors)
+          : [];
     }
     if (fontFamily) brandProfile.fontFamily = fontFamily;
     if (targetEthnicity) brandProfile.targetEthnicity = targetEthnicity;
@@ -116,15 +132,15 @@ export const completeOnboarding = async (req, res) => {
           from: 'brandprofiles',
           localField: '_id',
           foreignField: 'workspaceId',
-          as: 'brandProfileData'
-        }
+          as: 'brandProfileData',
+        },
       },
       {
         $addFields: {
-          brandProfile: { $arrayElemAt: ['$brandProfileData', 0] }
-        }
+          brandProfile: { $arrayElemAt: ['$brandProfileData', 0] },
+        },
       },
-      { $project: { brandProfileData: 0 } }
+      { $project: { brandProfileData: 0 } },
     ]);
 
     res.json({ success: true, workspace: updatedWorkspace || workspace, brandProfile });
@@ -144,29 +160,29 @@ export const getAllWorkspaces = async (req, res) => {
           from: 'brandprofiles', // Lowercase collection name for BrandProfile
           localField: '_id',
           foreignField: 'workspaceId',
-          as: 'brandProfileData'
-        }
+          as: 'brandProfileData',
+        },
       },
       {
         $lookup: {
           from: 'calendarentries', // Lowercase collection name for CalendarEntry
           localField: '_id',
           foreignField: 'workspaceId',
-          as: 'calendarEntries'
-        }
+          as: 'calendarEntries',
+        },
       },
       {
         $addFields: {
           brandProfile: { $arrayElemAt: ['$brandProfileData', 0] },
-          calendarEntryCount: { $size: '$calendarEntries' }
-        }
+          calendarEntryCount: { $size: '$calendarEntries' },
+        },
       },
       {
         $project: {
           brandProfileData: 0,
-          calendarEntries: 0
-        }
-      }
+          calendarEntries: 0,
+        },
+      },
     ]);
     res.json({ success: true, workspaces });
   } catch (error) {
@@ -180,12 +196,15 @@ export const getWorkspace = async (req, res) => {
     const { id } = req.params;
     if (id && id !== 'current') {
       const workspace = await SocialAgentWorkspace.findOne({ _id: id, userId: req.user.id });
-      if (!workspace) return res.status(200).json({ success: false, message: 'Workspace not found' });
+      if (!workspace)
+        return res.status(200).json({ success: false, message: 'Workspace not found' });
       return res.json({ success: true, workspace });
     }
 
     // Otherwise return the OLDEST workspace first (the primary workspace with most data)
-    const workspace = await SocialAgentWorkspace.findOne({ userId: req.user.id }).sort({ createdAt: 1 });
+    const workspace = await SocialAgentWorkspace.findOne({ userId: req.user.id }).sort({
+      createdAt: 1,
+    });
     if (!workspace) return res.status(200).json({ success: false, message: 'Workspace not found' });
     res.json({ success: true, workspace });
   } catch (error) {
@@ -198,11 +217,24 @@ export const getWorkspace = async (req, res) => {
  */
 export const uploadBrandAssets = async (req, res) => {
   try {
-    const { 
-      workspaceId, companyName, website, brandColors, themePreference, 
-      toneOfVoice, ctaStyle, dosAndDonts, logoUrl, targetEthnicity, 
-      extractedBrandSummary, targetIndustry, targetAudience, 
-      contentObjective, campaignMonth, postingFrequency, socialMediaLinks
+    const {
+      workspaceId,
+      companyName,
+      website,
+      brandColors,
+      themePreference,
+      toneOfVoice,
+      ctaStyle,
+      dosAndDonts,
+      logoUrl,
+      targetEthnicity,
+      extractedBrandSummary,
+      targetIndustry,
+      targetAudience,
+      contentObjective,
+      campaignMonth,
+      postingFrequency,
+      socialMediaLinks,
     } = req.body;
 
     let brandProfile = await BrandProfile.findOne({ workspaceId });
@@ -211,7 +243,9 @@ export const uploadBrandAssets = async (req, res) => {
     if (companyName) brandProfile.companyName = companyName;
     if (website) brandProfile.website = website;
     if (logoUrl) brandProfile.logoUrl = logoUrl;
-    if (brandColors) brandProfile.brandColors = typeof brandColors === 'string' ? JSON.parse(brandColors) : brandColors;
+    if (brandColors)
+      brandProfile.brandColors =
+        typeof brandColors === 'string' ? JSON.parse(brandColors) : brandColors;
     if (themePreference) brandProfile.themePreference = themePreference;
     if (toneOfVoice) brandProfile.toneOfVoice = toneOfVoice;
     if (ctaStyle) brandProfile.ctaStyle = ctaStyle;
@@ -225,13 +259,14 @@ export const uploadBrandAssets = async (req, res) => {
     if (contentObjective) brandProfile.contentObjective = contentObjective;
     if (campaignMonth) brandProfile.campaignMonth = campaignMonth;
     if (postingFrequency) brandProfile.postingFrequency = postingFrequency;
-    
+
     // SOCIAL MEDIA LINKS
     if (socialMediaLinks) {
       try {
-        brandProfile.socialMediaLinks = typeof socialMediaLinks === 'string' ? JSON.parse(socialMediaLinks) : socialMediaLinks;
+        brandProfile.socialMediaLinks =
+          typeof socialMediaLinks === 'string' ? JSON.parse(socialMediaLinks) : socialMediaLinks;
       } catch (e) {
-        console.error("Failed to parse social media links", e);
+        console.error('Failed to parse social media links', e);
       }
     }
 
@@ -239,8 +274,12 @@ export const uploadBrandAssets = async (req, res) => {
     const logoFile = req.files && req.files.logo ? req.files.logo[0] : null;
     const overviewFiles = req.files && req.files.overview ? req.files.overview : [];
 
-    console.log(`[Stage 1] Initializing DNA Synthesis for Workspace=${workspaceId}. Docs: ${overviewFiles.length}`);
-    logger.info(`[Stage 1] DNA Pulse: ${companyName} | Industry: ${targetIndustry} | Objective: ${contentObjective}`);
+    console.log(
+      `[Stage 1] Initializing DNA Synthesis for Workspace=${workspaceId}. Docs: ${overviewFiles.length}`
+    );
+    logger.info(
+      `[Stage 1] DNA Pulse: ${companyName} | Industry: ${targetIndustry} | Objective: ${contentObjective}`
+    );
 
     const results = await brandProcessor.processBrandIdentity({
       brandName: companyName,
@@ -250,29 +289,35 @@ export const uploadBrandAssets = async (req, res) => {
       pdfMimeType: overviewFiles[0]?.mimetype || 'application/pdf',
       manualDescription: extractedBrandSummary || brandProfile.extractedBrandSummary || '',
       tone: toneOfVoice,
-      ctaStyle: ctaStyle
+      ctaStyle: ctaStyle,
     });
 
     // 1. Sync Base Properties & Structured Identity
     brandProfile.structuredIdentity = results.structuredIdentity;
-    brandProfile.companyName = results.structuredIdentity.brand_name || brandProfile.companyName || companyName;
+    brandProfile.companyName =
+      results.structuredIdentity.brand_name || brandProfile.companyName || companyName;
     brandProfile.website = website || brandProfile.website;
     brandProfile.brandColors = results.structuredIdentity.color_palette;
     brandProfile.toneOfVoice = results.structuredIdentity.tone || toneOfVoice;
     brandProfile.ctaStyle = results.structuredIdentity.cta_style || ctaStyle;
-    brandProfile.companyOverviewText = results.rawKnowledgeBase; 
-    
+    brandProfile.companyOverviewText = results.rawKnowledgeBase;
+
     // Sync new fields to structured identity if AI provided better ones, else keep manual
-    brandProfile.targetIndustry = results.structuredIdentity.industry || targetIndustry || brandProfile.targetIndustry;
-    brandProfile.targetAudience = results.structuredIdentity.target_audience || targetAudience || brandProfile.targetAudience;
+    brandProfile.targetIndustry =
+      results.structuredIdentity.industry || targetIndustry || brandProfile.targetIndustry;
+    brandProfile.targetAudience =
+      results.structuredIdentity.target_audience || targetAudience || brandProfile.targetAudience;
 
     // 2. Handle Logo Upload
     if (logoFile) {
       const { url } = await socialAgentService.uploadToGCS(logoFile, `brands/${workspaceId}/logo`);
       brandProfile.logoUrl = url;
       await new UploadAsset({
-        workspaceId, assetType: 'logo', gcsUrl: url,
-        fileName: logoFile.originalname, mimeType: logoFile.mimetype
+        workspaceId,
+        assetType: 'logo',
+        gcsUrl: url,
+        fileName: logoFile.originalname,
+        mimeType: logoFile.mimetype,
       }).save();
       console.log(`[Stage 1] Logo preserved in GCS: ${url}`);
     } else if (logoUrl) {
@@ -282,11 +327,17 @@ export const uploadBrandAssets = async (req, res) => {
     // 3. Handle Overview PDF Uploads (Multiple) - Parallel Execution
     if (overviewFiles.length > 0) {
       console.log(`[Stage 1] Dispatching ${overviewFiles.length} docs to GCS parallel pipeline...`);
-      const uploadPromises = overviewFiles.map(async (file) => {
-        const { url } = await socialAgentService.uploadToGCS(file, `brands/${workspaceId}/overview`);
+      const uploadPromises = overviewFiles.map(async file => {
+        const { url } = await socialAgentService.uploadToGCS(
+          file,
+          `brands/${workspaceId}/overview`
+        );
         await new UploadAsset({
-          workspaceId, assetType: 'overview', gcsUrl: url,
-          fileName: file.originalname, mimeType: file.mimetype
+          workspaceId,
+          assetType: 'overview',
+          gcsUrl: url,
+          fileName: file.originalname,
+          mimeType: file.mimetype,
         }).save();
         return url;
       });
@@ -307,7 +358,9 @@ export const uploadBrandAssets = async (req, res) => {
 
     // Sync Workspace Name for Clean Navigation
     if (brandProfile.companyName) {
-      await SocialAgentWorkspace.findByIdAndUpdate(workspaceId, { workspaceName: brandProfile.companyName });
+      await SocialAgentWorkspace.findByIdAndUpdate(workspaceId, {
+        workspaceName: brandProfile.companyName,
+      });
     }
 
     // 💰 Deduct credits for the pipeline request
@@ -329,10 +382,10 @@ export const getBrandProfile = async (req, res) => {
     const brandProfile = await BrandProfile.findOne({ workspaceId });
     if (!brandProfile) {
       // Return a skeleton profile instead of 404 to avoid frontend console errors during onboarding
-      return res.status(200).json({ 
-        success: false, 
+      return res.status(200).json({
+        success: false,
         message: 'No brand profile initialized yet',
-        brandProfile: { workspaceId, companyName: '', brandColors: [], toneOfVoice: '' } 
+        brandProfile: { workspaceId, companyName: '', brandColors: [], toneOfVoice: '' },
       });
     }
     res.json({ success: true, brandProfile });
@@ -350,7 +403,10 @@ export const deleteWorkspace = async (req, res) => {
 
     // Security: only owner can delete
     const workspace = await SocialAgentWorkspace.findOne({ _id: workspaceId, userId: req.user.id });
-    if (!workspace) return res.status(404).json({ success: false, message: 'Workspace not found or unauthorized' });
+    if (!workspace)
+      return res
+        .status(404)
+        .json({ success: false, message: 'Workspace not found or unauthorized' });
 
     // 1. Delete all GCS files under brands/{workspaceId}/
     try {
@@ -361,7 +417,7 @@ export const deleteWorkspace = async (req, res) => {
       const prefix = `brands/${workspaceId}/`;
       const [files] = await bucket.getFiles({ prefix });
       if (files.length > 0) {
-        await Promise.all(files.map(f => f.delete().catch(() => { })));
+        await Promise.all(files.map(f => f.delete().catch(() => {})));
         logger.info(`[deleteWorkspace] Deleted ${files.length} GCS files under ${prefix}`);
       }
     } catch (gcsErr) {
@@ -400,18 +456,23 @@ export const uploadCalendar = async (req, res) => {
   try {
     const { workspaceId } = req.body;
     if (!req.file) {
-      console.error("[CALENDAR UPLOAD ERROR] No file provided in request");
+      console.error('[CALENDAR UPLOAD ERROR] No file provided in request');
       return res.status(400).json({ success: false, message: 'No file uploaded' });
     }
 
     const file = req.file;
     const fileExt = path.extname(file.originalname).toUpperCase().replace('.', '');
-    console.log(`[CALENDAR UPLOAD] Starting processing for file: ${file.originalname}, ext: ${fileExt}`);
+    console.log(
+      `[CALENDAR UPLOAD] Starting processing for file: ${file.originalname}, ext: ${fileExt}`
+    );
 
     // 1. Upload to GCS — Organized path: brands/{workspaceId}/calendar/{filename}
     let url;
     try {
-      const gcsResult = await socialAgentService.uploadToGCS(file, `brands/${workspaceId}/calendar`);
+      const gcsResult = await socialAgentService.uploadToGCS(
+        file,
+        `brands/${workspaceId}/calendar`
+      );
       url = gcsResult.url;
       console.log(`[CALENDAR UPLOAD] GCS Upload successful → brands/${workspaceId}/calendar/`);
     } catch (gcsErr) {
@@ -440,14 +501,14 @@ export const uploadCalendar = async (req, res) => {
       sourceFileUrl: url,
       fileType: fileExt,
       totalRows: rows.length,
-      parsedStatus: 'completed'
+      parsedStatus: 'completed',
     });
     await calendar.save();
 
     // 4. Save Entries
     const entries = rows.map((row, index) => {
       // Helper to find case-insensitive keys (Excel headers can vary)
-      const getVal = (keys) => {
+      const getVal = keys => {
         const found = Object.keys(row).find(k => keys.includes(k.trim().toLowerCase()));
         return found ? row[found] : undefined;
       };
@@ -457,7 +518,7 @@ export const uploadCalendar = async (req, res) => {
       const typeVal = getVal(['post type', 'type', 'format']);
       const hashVal = getVal(['hashtags', 'tags', 'tags list']);
 
-      const normalizePostType = (val) => {
+      const normalizePostType = val => {
         if (!val) return 'image';
         const str = String(val).toLowerCase().trim();
         if (str.includes('reel')) return 'reel';
@@ -484,10 +545,20 @@ export const uploadCalendar = async (req, res) => {
         postContent: getVal(['post content', 'body', 'copy']),
         captionShort: getVal(['caption short', 'short caption', 'short ca']),
         captionLong: getVal(['caption long', 'long caption', 'long cap']),
-        hashtags: hashVal ? String(hashVal).split(',').map(s => s.trim()) : [],
-        breakdown: getVal(['breakdown', 'slide breakdown', 'reel breakdown', 'structure', 'slide / reel breakdown']),
+        hashtags: hashVal
+          ? String(hashVal)
+              .split(',')
+              .map(s => s.trim())
+          : [],
+        breakdown: getVal([
+          'breakdown',
+          'slide breakdown',
+          'reel breakdown',
+          'structure',
+          'slide / reel breakdown',
+        ]),
         platformTargets: [],
-        rawData: row
+        rawData: row,
       };
     });
 
@@ -508,16 +579,15 @@ export const uploadCalendar = async (req, res) => {
       assetType: 'calendar',
       gcsUrl: url,
       fileName: file.originalname,
-      mimeType: file.mimetype
+      mimeType: file.mimetype,
     }).save();
 
     res.json({ success: true, calendar, entryCount: entries.length });
   } catch (error) {
-    console.error("[CALENDAR UPLOAD CRITICAL ERROR]", error);
+    console.error('[CALENDAR UPLOAD CRITICAL ERROR]', error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
-
 
 export const getCalendarEntries = async (req, res) => {
   try {
@@ -536,10 +606,12 @@ export const generateOneOffAsset = async (req, res) => {
   try {
     const { workspaceId, prompt, aspectRatio = '1:1', provider = 'vertex' } = req.body;
     if (!workspaceId || !prompt) {
-      return res.status(400).json({ success: false, error: "workspaceId and prompt are required" });
+      return res.status(400).json({ success: false, error: 'workspaceId and prompt are required' });
     }
 
-    logger.info(`[SocialAgent] Generating one-off image asset for workspace ${workspaceId}: ${prompt}`);
+    logger.info(
+      `[SocialAgent] Generating one-off image asset for workspace ${workspaceId}: ${prompt}`
+    );
 
     let buffer;
     if (provider === 'openai') {
@@ -551,7 +623,12 @@ export const generateOneOffAsset = async (req, res) => {
     // Upload to GCS — Organized path: brands/{workspaceId}/generated/
     const folder = `brands/${workspaceId}/generated`;
     const fileName = `manual_${Date.now()}.png`;
-    const uploadResult = await socialAgentService.uploadBufferToGCS(buffer, fileName, 'image/png', folder);
+    const uploadResult = await socialAgentService.uploadBufferToGCS(
+      buffer,
+      fileName,
+      'image/png',
+      folder
+    );
     console.log(`[OneOff Asset] Saved to: ${folder}/`);
 
     const asset = new GeneratedAsset({
@@ -559,11 +636,11 @@ export const generateOneOffAsset = async (req, res) => {
       assetType: 'image',
       gcsUrl: uploadResult.url,
       mimeType: 'image/png',
-      metadata: { 
-        prompt, 
+      metadata: {
+        prompt,
         isMagicCreate: true,
-        generatedAt: new Date() 
-      }
+        generatedAt: new Date(),
+      },
     });
     await asset.save();
 
@@ -629,18 +706,20 @@ export const updatePlan = async (req, res) => {
   }
 };
 
-
-
 /**
  * Hashtag Studio Integration
  */
 export const getHashtagInsights = async (req, res) => {
   try {
     const { workspaceId, topic } = req.body;
-    if (!workspaceId || !topic) return res.status(400).json({ success: false, error: "workspaceId and topic are required" });
+    if (!workspaceId || !topic)
+      return res.status(400).json({ success: false, error: 'workspaceId and topic are required' });
 
     const brand = await BrandProfile.findOne({ workspaceId });
-    if (!brand) return res.status(404).json({ success: false, error: "Brand profile not found for this workspace" });
+    if (!brand)
+      return res
+        .status(404)
+        .json({ success: false, error: 'Brand profile not found for this workspace' });
 
     const insights = await vertexService.generateHashtags(topic, brand);
     res.json({ success: true, insights });
@@ -694,29 +773,28 @@ export const getBrandsWithCalendars = async (req, res) => {
           from: 'calendarentries',
           localField: '_id',
           foreignField: 'workspaceId',
-          as: 'calendarEntries'
-        }
+          as: 'calendarEntries',
+        },
       },
       {
         $addFields: {
-          calendarEntryCount: { $size: '$calendarEntries' }
-        }
+          calendarEntryCount: { $size: '$calendarEntries' },
+        },
       },
       { $match: { calendarEntryCount: { $gt: 0 } } },
       {
         $project: {
           workspaceName: 1,
           calendarEntryCount: 1,
-          'onboarding.completed': 1
-        }
-      }
+          'onboarding.completed': 1,
+        },
+      },
     ]);
     res.json({ success: true, brands });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };
-
 
 /**
  * Get all pipelines (calendars) for a workspace
@@ -744,7 +822,6 @@ export const getPipelineRows = async (req, res) => {
   }
 };
 
-
 /**
  * Hard delete a calendar entry
  */
@@ -752,12 +829,12 @@ export const deleteCalendarEntry = async (req, res) => {
   try {
     const { id } = req.params;
     const entry = await CalendarEntry.findByIdAndDelete(id);
-    
+
     if (!entry) {
-      return res.status(404).json({ success: false, message: "Calendar entry not found" });
+      return res.status(404).json({ success: false, message: 'Calendar entry not found' });
     }
 
-    res.json({ success: true, message: "Entry permanently removed from pipeline" });
+    res.json({ success: true, message: 'Entry permanently removed from pipeline' });
   } catch (error) {
     logger.error(`[SocialAgent] deleteCalendarEntry failed: ${error.message}`);
     res.status(500).json({ success: false, message: error.message });
@@ -773,20 +850,27 @@ export const clearCalendarForWorkspace = async (req, res) => {
 
     // Security: only owner can clear
     const workspace = await SocialAgentWorkspace.findOne({ _id: workspaceId, userId: req.user.id });
-    if (!workspace) return res.status(404).json({ success: false, message: 'Workspace not found or unauthorized' });
+    if (!workspace)
+      return res
+        .status(404)
+        .json({ success: false, message: 'Workspace not found or unauthorized' });
 
     // Delete all CalendarEntries and ContentCalendars for this workspace
     const [entriesResult, calendarsResult] = await Promise.all([
       CalendarEntry.deleteMany({ workspaceId }),
-      ContentCalendar.deleteMany({ workspaceId })
+      ContentCalendar.deleteMany({ workspaceId }),
     ]);
 
-    logger.info(`[clearCalendar] Cleared ${entriesResult.deletedCount} entries and ${calendarsResult.deletedCount} calendars for workspace ${workspaceId}`);
-    res.json({ success: true, message: 'Calendar cleared', deletedEntries: entriesResult.deletedCount });
+    logger.info(
+      `[clearCalendar] Cleared ${entriesResult.deletedCount} entries and ${calendarsResult.deletedCount} calendars for workspace ${workspaceId}`
+    );
+    res.json({
+      success: true,
+      message: 'Calendar cleared',
+      deletedEntries: entriesResult.deletedCount,
+    });
   } catch (error) {
     logger.error(`[clearCalendar] ${error.message}`);
     res.status(500).json({ success: false, message: error.message });
   }
 };
-
-

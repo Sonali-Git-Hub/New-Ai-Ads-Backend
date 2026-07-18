@@ -10,88 +10,95 @@ import { safeParseLLMJson } from '../../../utils/jsonUtils.js';
  * Supports Dual Mode: MANUAL if userQuery exists, else CURRENT CASE.
  */
 export const findPrecedents = async (userQuery, caseContext = null, language = 'English') => {
-    const isManualMode = !!userQuery;
-    const modeLabel = isManualMode ? "Manual Search Mode" : "Using Current Case";
+  const isManualMode = !!userQuery;
+  const modeLabel = isManualMode ? 'Manual Search Mode' : 'Using Current Case';
 
-    logger.info(`[Precedents] Mode: ${modeLabel}`);
+  logger.info(`[Precedents] Mode: ${modeLabel}`);
 
-    let searchQuery = userQuery;
-    if (!isManualMode && caseContext) {
-        // Extract search query from case context (Issues/Summary)
-        searchQuery = constructSearchQueryFromContext(caseContext);
-    }
+  let searchQuery = userQuery;
+  if (!isManualMode && caseContext) {
+    // Extract search query from case context (Issues/Summary)
+    searchQuery = constructSearchQueryFromContext(caseContext);
+  }
 
-    if (!searchQuery) {
-        throw new Error("No search query or case context provided.");
-    }
+  if (!searchQuery) {
+    throw new Error('No search query or case context provided.');
+  }
 
-    // 1. Retrieve Candidate Cases
-    // Try Internal DB first
-    let candidates = await searchInternalDB(searchQuery);
+  // 1. Retrieve Candidate Cases
+  // Try Internal DB first
+  let candidates = await searchInternalDB(searchQuery);
 
-    // If not enough internal results, fetch from Web Search
-    if (candidates.length < 5) {
-        const externalResults = await searchExternal(searchQuery);
-        candidates = [...candidates, ...externalResults];
-    }
+  // If not enough internal results, fetch from Web Search
+  if (candidates.length < 5) {
+    const externalResults = await searchExternal(searchQuery);
+    candidates = [...candidates, ...externalResults];
+  }
 
-    // 2. Normalize and Rank
-    const rankedCandidates = rankPrecedents(candidates, searchQuery, caseContext);
+  // 2. Normalize and Rank
+  const rankedCandidates = rankPrecedents(candidates, searchQuery, caseContext);
 
-    // 3. Process top 5 with AI for detailed structured data
-    const topCandidates = rankedCandidates.slice(0, 5);
-    
-    let processedPrecedents = [];
-    try {
-        processedPrecedents = await processPrecedentsBatchWithAI(topCandidates, caseContext, language);
-    } catch (batchErr) {
-        logger.warn(`[Precedents] Batch AI processing failed, falling back to individual: ${batchErr.message}`);
-        processedPrecedents = await Promise.all(
-            topCandidates.map(async (c) => await processPrecedentWithAI(c, caseContext, language))
-        );
-    }
+  // 3. Process top 5 with AI for detailed structured data
+  const topCandidates = rankedCandidates.slice(0, 5);
 
-    return {
-        mode: modeLabel,
-        precedents: processedPrecedents.filter(p => p !== null),
-        query: searchQuery
-    };
+  let processedPrecedents = [];
+  try {
+    processedPrecedents = await processPrecedentsBatchWithAI(topCandidates, caseContext, language);
+  } catch (batchErr) {
+    logger.warn(
+      `[Precedents] Batch AI processing failed, falling back to individual: ${batchErr.message}`
+    );
+    processedPrecedents = await Promise.all(
+      topCandidates.map(async c => await processPrecedentWithAI(c, caseContext, language))
+    );
+  }
+
+  return {
+    mode: modeLabel,
+    precedents: processedPrecedents.filter(p => p !== null),
+    query: searchQuery,
+  };
 };
 
-const constructSearchQueryFromContext = (context) => {
-    const issues = context.legalIssues ? context.legalIssues.join(' ') : '';
-    const type = context.caseType || '';
-    const summary = context.summary || context.caseSummary || '';
-    return `${type} ${issues} ${summary}`.trim();
+const constructSearchQueryFromContext = context => {
+  const issues = context.legalIssues ? context.legalIssues.join(' ') : '';
+  const type = context.caseType || '';
+  const summary = context.summary || context.caseSummary || '';
+  return `${type} ${issues} ${summary}`.trim();
 };
 
-const searchInternalDB = async (query) => {
-    try {
-        // Simple text search or keyword match
-        const cases = await Precedent.find(
-            { $text: { $search: query } },
-            { score: { $meta: "textScore" } }
-        ).sort({ score: { $meta: "textScore" } }).limit(10);
+const searchInternalDB = async query => {
+  try {
+    // Simple text search or keyword match
+    const cases = await Precedent.find(
+      { $text: { $search: query } },
+      { score: { $meta: 'textScore' } }
+    )
+      .sort({ score: { $meta: 'textScore' } })
+      .limit(10);
 
-        return cases.map(c => ({
-            ...c.toObject(),
-            source: 'Internal'
-        }));
-    } catch (error) {
-        logger.error(`[Precedents] Internal DB search failed: ${error.message}`);
-        return [];
-    }
+    return cases.map(c => ({
+      ...c.toObject(),
+      source: 'Internal',
+    }));
+  } catch (error) {
+    logger.error(`[Precedents] Internal DB search failed: ${error.message}`);
+    return [];
+  }
 };
 
-const searchExternal = async (query) => {
-    try {
-        logger.info(`[Precedents] Searching external for: ${query}`);
-        const result = await performSearch(`Find top 5 landmark legal judgements, case laws, and precedents related to: "${query}". Focus on Supreme Court and High Court cases with complete citations (AIR, SCC, etc.) and brief reasoning.`, 'English');
+const searchExternal = async query => {
+  try {
+    logger.info(`[Precedents] Searching external for: ${query}`);
+    const result = await performSearch(
+      `Find top 5 landmark legal judgements, case laws, and precedents related to: "${query}". Focus on Supreme Court and High Court cases with complete citations (AIR, SCC, etc.) and brief reasoning.`,
+      'English'
+    );
 
-        if (!result || !result.summary) return [];
+    if (!result || !result.summary) return [];
 
-        // Parse external summary into structured candidate objects
-        const extractionPrompt = `
+    // Parse external summary into structured candidate objects
+    const extractionPrompt = `
         Extract a list of 5-10 legal cases from the following text.
         Return ONLY a valid JSON array of objects.
         Each object MUST have: case_name, court, year, citation, district (if mentioned), area (if mentioned), text (a detailed description of the case facts and judgment if present).
@@ -100,98 +107,101 @@ const searchExternal = async (query) => {
         ${result.summary}
         `;
 
-        const extractionResponse = await vertexService.AskVertexRaw(extractionPrompt, {
-            isJson: true,
-            modelOverride: 'gemini-2.5-flash',
-            temperature: 0
-        });
+    const extractionResponse = await vertexService.AskVertexRaw(extractionPrompt, {
+      isJson: true,
+      modelOverride: 'gemini-2.5-flash',
+      temperature: 0,
+    });
 
-        const extractedCases = safeParseLLMJson(extractionResponse, []);
-        
-        const savedCases = [];
-        for (const c of extractedCases) {
-            try {
-                // Check if already exists in DB by citation (case-insensitive) or case name
-                let dbCase = null;
-                if (c.citation && c.citation !== "Citation unavailable") {
-                    dbCase = await Precedent.findOne({
-                        citation: { $regex: new RegExp(`^${c.citation.trim()}$`, 'i') }
-                    });
-                }
-                
-                if (!dbCase && c.case_name) {
-                    dbCase = await Precedent.findOne({
-                        case_name: { $regex: new RegExp(`^${c.case_name.trim()}$`, 'i') }
-                    });
-                }
-                
-                if (!dbCase) {
-                    dbCase = await Precedent.create({
-                        case_name: c.case_name,
-                        court: c.court || 'Supreme Court',
-                        year: parseInt(c.year) || 2025,
-                        citation: c.citation || 'Citation unavailable',
-                        text: c.text || c.facts || c.reasoning || '',
-                        tags: c.area ? [c.area] : []
-                    });
-                }
-                
-                savedCases.push({
-                    ...dbCase.toObject(),
-                    source: 'API'
-                });
-            } catch (saveErr) {
-                logger.error(`[Precedents] Failed to cache external case to DB: ${saveErr.message}`);
-                savedCases.push({ ...c, source: 'API' });
-            }
+    const extractedCases = safeParseLLMJson(extractionResponse, []);
+
+    const savedCases = [];
+    for (const c of extractedCases) {
+      try {
+        // Check if already exists in DB by citation (case-insensitive) or case name
+        let dbCase = null;
+        if (c.citation && c.citation !== 'Citation unavailable') {
+          dbCase = await Precedent.findOne({
+            citation: { $regex: new RegExp(`^${c.citation.trim()}$`, 'i') },
+          });
         }
-        return savedCases;
-    } catch (error) {
-        logger.error(`[Precedents] External search failed: ${error.message}`);
-        return [];
+
+        if (!dbCase && c.case_name) {
+          dbCase = await Precedent.findOne({
+            case_name: { $regex: new RegExp(`^${c.case_name.trim()}$`, 'i') },
+          });
+        }
+
+        if (!dbCase) {
+          dbCase = await Precedent.create({
+            case_name: c.case_name,
+            court: c.court || 'Supreme Court',
+            year: parseInt(c.year) || 2025,
+            citation: c.citation || 'Citation unavailable',
+            text: c.text || c.facts || c.reasoning || '',
+            tags: c.area ? [c.area] : [],
+          });
+        }
+
+        savedCases.push({
+          ...dbCase.toObject(),
+          source: 'API',
+        });
+      } catch (saveErr) {
+        logger.error(`[Precedents] Failed to cache external case to DB: ${saveErr.message}`);
+        savedCases.push({ ...c, source: 'API' });
+      }
     }
+    return savedCases;
+  } catch (error) {
+    logger.error(`[Precedents] External search failed: ${error.message}`);
+    return [];
+  }
 };
 
 const rankPrecedents = (precedents, query, context) => {
-    // Basic ranking: Internal sources get a boost, then keyword overlap
-    const queryTerms = query.toLowerCase().split(' ');
+  // Basic ranking: Internal sources get a boost, then keyword overlap
+  const queryTerms = query.toLowerCase().split(' ');
 
-    return precedents.map(p => {
-        let score = 0;
-        const pText = `${p.case_name} ${p.text} ${p.tags ? p.tags.join(' ') : ''}`.toLowerCase();
+  return precedents
+    .map(p => {
+      let score = 0;
+      const pText = `${p.case_name} ${p.text} ${p.tags ? p.tags.join(' ') : ''}`.toLowerCase();
 
-        // Keyword overlap
-        queryTerms.forEach(term => {
-            if (pText.includes(term)) score += 10;
-        });
+      // Keyword overlap
+      queryTerms.forEach(term => {
+        if (pText.includes(term)) score += 10;
+      });
 
-        // Source boost
-        if (p.source === 'Internal') score += 20;
+      // Source boost
+      if (p.source === 'Internal') score += 20;
 
-        // Year boost (prefer recent)
-        if (p.year) score += (p.year - 2000) / 10;
+      // Year boost (prefer recent)
+      if (p.year) score += (p.year - 2000) / 10;
 
-        return { ...p, rankScore: score };
-    }).sort((a, b) => b.rankScore - a.rankScore);
+      return { ...p, rankScore: score };
+    })
+    .sort((a, b) => b.rankScore - a.rankScore);
 };
 
 const processPrecedentWithAI = async (caseData, context = null, language = 'English') => {
-    // If we have cached ai_analysis, we can reuse it
-    if (!context && caseData.ai_analysis) {
-        logger.info(`[Precedents] Cache HIT (Individual) for: ${caseData.case_name}`);
-        return {
-            ...caseData.ai_analysis,
-            similarity: { relevance_score: 95, matching_factors: ["Pre-analyzed landmark case"] }
-        };
-    }
+  // If we have cached ai_analysis, we can reuse it
+  if (!context && caseData.ai_analysis) {
+    logger.info(`[Precedents] Cache HIT (Individual) for: ${caseData.case_name}`);
+    return {
+      ...caseData.ai_analysis,
+      similarity: { relevance_score: 95, matching_factors: ['Pre-analyzed landmark case'] },
+    };
+  }
 
-    const DO_NOT_TRANSLATE_LIST = "Case Titles, Judge Names, Advocate Names, Party Names, Court Names, Citation Numbers, SCC / AIR / SCR citations, Case Numbers, Section Numbers, Article Numbers, Statute Identifiers.";
-    const isHindi = language === 'Hindi' || language === 'hi';
-    const langRule = isHindi
-        ? `\n\n### MANDATORY LANGUAGE RULE:\n- Generate ALL text strictly in Hindi (Devanagari script).\n- Do NOT include any English terms in brackets (e.g. do NOT output 'अनुबंध (Contract)', output only 'अनुबंध' or equivalent clean Hindi).\n- Maintain a professional, native legal Hindi tone.\n- CRITICAL: DO NOT TRANSLATE the following identifiers (keep them in English): ${DO_NOT_TRANSLATE_LIST}`
-        : `\n\n### MANDATORY LANGUAGE RULE:\n- Respond entirely in ${language}.`;
+  const DO_NOT_TRANSLATE_LIST =
+    'Case Titles, Judge Names, Advocate Names, Party Names, Court Names, Citation Numbers, SCC / AIR / SCR citations, Case Numbers, Section Numbers, Article Numbers, Statute Identifiers.';
+  const isHindi = language === 'Hindi' || language === 'hi';
+  const langRule = isHindi
+    ? `\n\n### MANDATORY LANGUAGE RULE:\n- Generate ALL text strictly in Hindi (Devanagari script).\n- Do NOT include any English terms in brackets (e.g. do NOT output 'अनुबंध (Contract)', output only 'अनुबंध' or equivalent clean Hindi).\n- Maintain a professional, native legal Hindi tone.\n- CRITICAL: DO NOT TRANSLATE the following identifiers (keep them in English): ${DO_NOT_TRANSLATE_LIST}`
+    : `\n\n### MANDATORY LANGUAGE RULE:\n- Respond entirely in ${language}.`;
 
-    const prompt = `
+  const prompt = `
     You are a Senior Legal Research Intelligence System. 
     Analyze the following case law and provide a complete, structured landmark judgment report.
     ${langRule}
@@ -203,9 +213,13 @@ const processPrecedentWithAI = async (caseData, context = null, language = 'Engl
     Year: ${caseData.year}
     Text: ${caseData.text}
     
-    ${context ? `CONTEXT OF MY CURRENT CASE:
+    ${
+      context
+        ? `CONTEXT OF MY CURRENT CASE:
     Summary: ${context.summary || context.caseSummary}
-    Issues: ${context.legalIssues ? context.legalIssues.join(', ') : 'N/A'}` : ''}
+    Issues: ${context.legalIssues ? context.legalIssues.join(', ') : 'N/A'}`
+        : ''
+    }
 
     REQUIRED JSON FORMAT (STRICT):
     {
@@ -254,28 +268,31 @@ const processPrecedentWithAI = async (caseData, context = null, language = 'Engl
     - DO NOT hallucinate citations.
     `;
 
-    try {
-        const response = await vertexService.AskVertexRaw(prompt, {
-            modelOverride: 'gemini-2.5-flash',
-            temperature: 0.1,
-            isJson: true
-        });
+  try {
+    const response = await vertexService.AskVertexRaw(prompt, {
+      modelOverride: 'gemini-2.5-flash',
+      temperature: 0.1,
+      isJson: true,
+    });
 
-        const parsed = safeParseLLMJson(response);
-        
-        // Cache the result back to DB (if it exists)
-        if (parsed && caseData._id) {
-            const cacheData = { ...parsed };
-            delete cacheData.similarity;
-            Precedent.findByIdAndUpdate(caseData._id, { $set: { ai_analysis: cacheData } })
-                .catch(err => logger.error(`[Precedents] Failed to cache ai_analysis in individual fallback for ${caseData._id}: ${err.message}`));
-        }
+    const parsed = safeParseLLMJson(response);
 
-        return parsed;
-    } catch (error) {
-        logger.error(`[Precedents] AI processing failed for ${caseData.case_name}: ${error.message}`);
-        return null;
+    // Cache the result back to DB (if it exists)
+    if (parsed && caseData._id) {
+      const cacheData = { ...parsed };
+      delete cacheData.similarity;
+      Precedent.findByIdAndUpdate(caseData._id, { $set: { ai_analysis: cacheData } }).catch(err =>
+        logger.error(
+          `[Precedents] Failed to cache ai_analysis in individual fallback for ${caseData._id}: ${err.message}`
+        )
+      );
     }
+
+    return parsed;
+  } catch (error) {
+    logger.error(`[Precedents] AI processing failed for ${caseData.case_name}: ${error.message}`);
+    return null;
+  }
 };
 
 /**
@@ -283,23 +300,29 @@ const processPrecedentWithAI = async (caseData, context = null, language = 'Engl
  * Packages all candidate cases into a single Gemini 2.5 Flash request.
  * Uses cached DB data to keep context small and fast.
  */
-export const processPrecedentsBatchWithAI = async (candidates, context = null, language = 'English') => {
-    if (!candidates || candidates.length === 0) return [];
+export const processPrecedentsBatchWithAI = async (
+  candidates,
+  context = null,
+  language = 'English'
+) => {
+  if (!candidates || candidates.length === 0) return [];
 
-    const DO_NOT_TRANSLATE_LIST = "Case Titles, Judge Names, Advocate Names, Party Names, Court Names, Citation Numbers, SCC / AIR / SCR citations, Case Numbers, Section Numbers, Article Numbers, Statute Identifiers.";
-    const isHindi = language === 'Hindi' || language === 'hi';
-    const langRule = isHindi
-        ? `\n\n### MANDATORY LANGUAGE RULE:\n- Generate ALL text strictly in Hindi (Devanagari script).\n- Do NOT include any English terms in brackets (e.g. do NOT output 'अनुबंध (Contract)', output only 'अनुबंध' or equivalent clean Hindi).\n- Maintain a professional, native legal Hindi tone.\n- CRITICAL: DO NOT TRANSLATE the following identifiers (keep them in English): ${DO_NOT_TRANSLATE_LIST}`
-        : `\n\n### MANDATORY LANGUAGE RULE:\n- Respond entirely in ${language}.`;
+  const DO_NOT_TRANSLATE_LIST =
+    'Case Titles, Judge Names, Advocate Names, Party Names, Court Names, Citation Numbers, SCC / AIR / SCR citations, Case Numbers, Section Numbers, Article Numbers, Statute Identifiers.';
+  const isHindi = language === 'Hindi' || language === 'hi';
+  const langRule = isHindi
+    ? `\n\n### MANDATORY LANGUAGE RULE:\n- Generate ALL text strictly in Hindi (Devanagari script).\n- Do NOT include any English terms in brackets (e.g. do NOT output 'अनुबंध (Contract)', output only 'अनुबंध' or equivalent clean Hindi).\n- Maintain a professional, native legal Hindi tone.\n- CRITICAL: DO NOT TRANSLATE the following identifiers (keep them in English): ${DO_NOT_TRANSLATE_LIST}`
+    : `\n\n### MANDATORY LANGUAGE RULE:\n- Respond entirely in ${language}.`;
 
-    // We serialize candidates for the prompt
-    const candidatesDataString = candidates.map((c, index) => {
-        // If candidate already has ai_analysis in DB, pass only facts/reasoning to save tokens and speed up execution
-        const candText = c.ai_analysis 
-            ? `Facts: ${c.ai_analysis.case_context?.facts || ''}\nReasoning: ${c.ai_analysis.judgment_basis?.legal_reasoning || ''}` 
-            : (c.text || c.facts || c.reasoning || '');
-            
-        return `
+  // We serialize candidates for the prompt
+  const candidatesDataString = candidates
+    .map((c, index) => {
+      // If candidate already has ai_analysis in DB, pass only facts/reasoning to save tokens and speed up execution
+      const candText = c.ai_analysis
+        ? `Facts: ${c.ai_analysis.case_context?.facts || ''}\nReasoning: ${c.ai_analysis.judgment_basis?.legal_reasoning || ''}`
+        : c.text || c.facts || c.reasoning || '';
+
+      return `
     CANDIDATE ${index + 1}:
     ID: ${c._id || index}
     Name: ${c.case_name}
@@ -308,9 +331,10 @@ export const processPrecedentsBatchWithAI = async (candidates, context = null, l
     Year: ${c.year}
     Text: ${candText}
     `;
-    }).join('\n---\n');
+    })
+    .join('\n---\n');
 
-    const prompt = `
+  const prompt = `
     You are a Senior Legal Research Intelligence System. 
     Analyze the following case laws and provide a complete, structured landmark judgment report for each candidate case.
     ${langRule}
@@ -318,9 +342,13 @@ export const processPrecedentsBatchWithAI = async (candidates, context = null, l
     CANDIDATE CASES:
     ${candidatesDataString}
     
-    ${context ? `CONTEXT OF MY CURRENT CASE:
+    ${
+      context
+        ? `CONTEXT OF MY CURRENT CASE:
     Summary: ${context.summary || context.caseSummary}
-    Issues: ${context.legalIssues ? context.legalIssues.join(', ') : 'N/A'}` : ''}
+    Issues: ${context.legalIssues ? context.legalIssues.join(', ') : 'N/A'}`
+        : ''
+    }
 
     REQUIRED JSON FORMAT (STRICT):
     Return ONLY a JSON array containing objects. Each object MUST correspond to a candidate case and have this exact structure:
@@ -372,71 +400,82 @@ export const processPrecedentsBatchWithAI = async (candidates, context = null, l
     - DO NOT hallucinate citations.
     `;
 
-    try {
-        logger.info(`[Precedents] Starting batch AI processing for ${candidates.length} candidates.`);
-        const response = await vertexService.AskVertexRaw(prompt, {
-            modelOverride: 'gemini-2.5-flash',
-            temperature: 0.1,
-            isJson: true,
-            maxOutputTokens: 8192 // Ensure enough space for all reports
-        });
+  try {
+    logger.info(`[Precedents] Starting batch AI processing for ${candidates.length} candidates.`);
+    const response = await vertexService.AskVertexRaw(prompt, {
+      modelOverride: 'gemini-2.5-flash',
+      temperature: 0.1,
+      isJson: true,
+      maxOutputTokens: 8192, // Ensure enough space for all reports
+    });
 
-        const results = safeParseLLMJson(response, []);
-        
-        // Map the results back to the original candidates
-        const processed = candidates.map((cand, idx) => {
-            const matchId = cand._id ? cand._id.toString() : idx.toString();
-            let matchedObj = results.find(r => r.id && r.id.toString() === matchId);
-            if (!matchedObj && results[idx]) {
-                matchedObj = results[idx]; // fallback to index mapping
-            }
+    const results = safeParseLLMJson(response, []);
 
-            if (!matchedObj) {
-                logger.warn(`[Precedents] No batch AI results matched candidate ${cand.case_name}.`);
-                return null;
-            }
+    // Map the results back to the original candidates
+    const processed = candidates
+      .map((cand, idx) => {
+        const matchId = cand._id ? cand._id.toString() : idx.toString();
+        let matchedObj = results.find(r => r.id && r.id.toString() === matchId);
+        if (!matchedObj && results[idx]) {
+          matchedObj = results[idx]; // fallback to index mapping
+        }
 
-            const finalObj = {
-                ...matchedObj,
-                _id: cand._id || null,
-                source: cand.source || 'API'
-            };
+        if (!matchedObj) {
+          logger.warn(`[Precedents] No batch AI results matched candidate ${cand.case_name}.`);
+          return null;
+        }
 
-            // Asynchronously cache the base AI analysis in MongoDB
-            if (cand._id) {
-                const cacheData = { ...matchedObj };
-                delete cacheData.id;
-                delete cacheData.similarity; // do not cache context-dependent similarity
-                
-                Precedent.findByIdAndUpdate(cand._id, { $set: { ai_analysis: cacheData } })
-                    .catch(err => logger.error(`[Precedents] Failed to cache ai_analysis to DB for ${cand._id}: ${err.message}`));
-            }
+        const finalObj = {
+          ...matchedObj,
+          _id: cand._id || null,
+          source: cand.source || 'API',
+        };
 
-            return finalObj;
-        }).filter(Boolean);
+        // Asynchronously cache the base AI analysis in MongoDB
+        if (cand._id) {
+          const cacheData = { ...matchedObj };
+          delete cacheData.id;
+          delete cacheData.similarity; // do not cache context-dependent similarity
 
-        return processed;
-    } catch (error) {
-        logger.error(`[Precedents] Batch AI processing failed: ${error.message}`);
-        throw error;
-    }
+          Precedent.findByIdAndUpdate(cand._id, { $set: { ai_analysis: cacheData } }).catch(err =>
+            logger.error(
+              `[Precedents] Failed to cache ai_analysis to DB for ${cand._id}: ${err.message}`
+            )
+          );
+        }
+
+        return finalObj;
+      })
+      .filter(Boolean);
+
+    return processed;
+  } catch (error) {
+    logger.error(`[Precedents] Batch AI processing failed: ${error.message}`);
+    throw error;
+  }
 };
 
 /**
  * analyzePrecedent
  * Performs specific AI tasks like Summarization or Comparison.
  */
-export const analyzePrecedent = async (actionType, precedentData, activeCaseData = null, language = 'English') => {
-    const DO_NOT_TRANSLATE_LIST = "Case Titles, Judge Names, Advocate Names, Party Names, Court Names, Citation Numbers, SCC / AIR / SCR citations, Case Numbers, Section Numbers, Article Numbers, Statute Identifiers.";
-    const isHindi = language === 'Hindi' || language === 'hi';
-    const langRule = isHindi
-        ? `\n\n### MANDATORY LANGUAGE RULE:\n- Generate ALL text in HINDI.\n- Use professional legal Hindi terminology.\n- Maintain high formal tone.\n- CRITICAL: DO NOT TRANSLATE the following identifiers (keep them in English): ${DO_NOT_TRANSLATE_LIST}`
-        : `\n\n### MANDATORY LANGUAGE RULE:\n- Respond entirely in ${language}.`;
+export const analyzePrecedent = async (
+  actionType,
+  precedentData,
+  activeCaseData = null,
+  language = 'English'
+) => {
+  const DO_NOT_TRANSLATE_LIST =
+    'Case Titles, Judge Names, Advocate Names, Party Names, Court Names, Citation Numbers, SCC / AIR / SCR citations, Case Numbers, Section Numbers, Article Numbers, Statute Identifiers.';
+  const isHindi = language === 'Hindi' || language === 'hi';
+  const langRule = isHindi
+    ? `\n\n### MANDATORY LANGUAGE RULE:\n- Generate ALL text in HINDI.\n- Use professional legal Hindi terminology.\n- Maintain high formal tone.\n- CRITICAL: DO NOT TRANSLATE the following identifiers (keep them in English): ${DO_NOT_TRANSLATE_LIST}`
+    : `\n\n### MANDATORY LANGUAGE RULE:\n- Respond entirely in ${language}.`;
 
-    let prompt = "";
+  let prompt = '';
 
-    if (actionType === 'summarize') {
-        prompt = `
+  if (actionType === 'summarize') {
+    prompt = `
         You are a Senior Legal Counsel. Provide a "Master Summary" of the following legal judgment.
         ${langRule}
 
@@ -458,8 +497,8 @@ export const analyzePrecedent = async (actionType, precedentData, activeCaseData
         ### 🏛️ Conclusion & Impact
         - Final result and why it matters to the legal field.
         `;
-    } else if (actionType === 'compare') {
-        prompt = `
+  } else if (actionType === 'compare') {
+    prompt = `
         You are a Legal Strategy Expert. Compare the following "Landmark Precedent" with my "Active Case" to find strategic overlaps.
         ${langRule}
 
@@ -486,17 +525,17 @@ export const analyzePrecedent = async (actionType, precedentData, activeCaseData
         ### 💡 Strategic Advice
         - Practical next steps based on this comparison.
         `;
-    }
+  }
 
-    try {
-        const response = await vertexService.AskVertexRaw(prompt, {
-            modelOverride: 'gemini-2.5-flash',
-            temperature: 0.2
-        });
+  try {
+    const response = await vertexService.AskVertexRaw(prompt, {
+      modelOverride: 'gemini-2.5-flash',
+      temperature: 0.2,
+    });
 
-        return response;
-    } catch (error) {
-        logger.error(`[Precedents] AI Analysis failed for ${actionType}: ${error.message}`);
-        throw error;
-    }
+    return response;
+  } catch (error) {
+    logger.error(`[Precedents] AI Analysis failed for ${actionType}: ${error.message}`);
+    throw error;
+  }
 };

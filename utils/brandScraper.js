@@ -6,14 +6,15 @@ import Vibrant from 'node-vibrant';
 
 /** Browser-like headers to avoid bot blocking */
 const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  'Accept': 'text/html,application/xhtml+xml,application/xhtml;q=0.9,*/*;q=0.8',
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xhtml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'en-US,en;q=0.9',
   'Cache-Control': 'no-cache',
 };
 
 /** Normalize URL to include protocol */
-export const normalizeUrl = (url) => {
+export const normalizeUrl = url => {
   if (!url) return '';
   let target = url.trim();
   if (!target.startsWith('http')) target = 'https://' + target;
@@ -23,7 +24,11 @@ export const normalizeUrl = (url) => {
 /** Resolve a relative path to an absolute URL */
 export const resolveToAbsolute = (path, baseUrl) => {
   if (!path || !baseUrl) return null;
-  try { return new URL(path, baseUrl).href; } catch { return path; }
+  try {
+    return new URL(path, baseUrl).href;
+  } catch {
+    return path;
+  }
 };
 
 /**
@@ -34,7 +39,7 @@ const cleanBrandName = (raw, domain = '') => {
   if (!raw) return '';
   // Strip common title suffixes
   let name = raw
-    .split(/\s*[\|–—\-:]\s*/)[0]  // Take part before first separator
+    .split(/\s*[\|–—\-:]\s*/)[0] // Take part before first separator
     .replace(/\s*(official|home|welcome|site|web|online|™|®|inc|ltd|pvt)\s*/gi, '')
     .trim();
 
@@ -48,7 +53,7 @@ const cleanBrandName = (raw, domain = '') => {
 /**
  * Convert an rgb/rgba string to a hex color.
  */
-const rgbToHex = (rgb) => {
+const rgbToHex = rgb => {
   try {
     const matches = rgb.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
     if (!matches) return null;
@@ -59,7 +64,9 @@ const rgbToHex = (rgb) => {
     if (r > 240 && g > 240 && b > 240) return null;
     if (r < 15 && g < 15 && b < 15) return null;
     return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 };
 
 /**
@@ -67,7 +74,7 @@ const rgbToHex = (rgb) => {
  * Scans <style> tags and inline style attributes for hex/rgb colors.
  * CSS variable names like --primary, --brand, --accent are weighted 3x.
  */
-const extractColorsFromCSS = ($) => {
+const extractColorsFromCSS = $ => {
   const colorMap = new Map();
   const hexRegex = /#([0-9a-fA-F]{3,6})\b/g;
   const rgbRegex = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+[^)]*\)/g;
@@ -84,7 +91,7 @@ const extractColorsFromCSS = ($) => {
     const g = parseInt(h.slice(3, 5), 16);
     const b = parseInt(h.slice(5, 7), 16);
     if (r > 235 && g > 235 && b > 235) return; // skip near-white
-    if (r < 20 && g < 20 && b < 20) return;    // skip near-black
+    if (r < 20 && g < 20 && b < 20) return; // skip near-black
     colorMap.set(h, (colorMap.get(h) || 0) + weight);
   };
 
@@ -92,21 +99,28 @@ const extractColorsFromCSS = ($) => {
   $('style').each((_, el) => {
     const css = $(el).text() || '';
     // Prioritize CSS variables: --primary-color, --brand-color, --accent, etc.
-    const varRegex = /--(?:primary|brand|accent|main|theme|highlight|color|base)[\w-]*\s*:\s*([#rR][^;}{\n]+)/gi;
+    const varRegex =
+      /--(?:primary|brand|accent|main|theme|highlight|color|base)[\w-]*\s*:\s*([#rR][^;}{\n]+)/gi;
     let varMatch;
     while ((varMatch = varRegex.exec(css)) !== null) {
       const val = varMatch[1].trim();
       const hexM = val.match(/^#[0-9a-fA-F]{3,6}/);
       if (hexM) addColor(hexM[0], 3);
       const rgbM = val.match(/^rgba?\([^)]+\)/);
-      if (rgbM) { const h = rgbToHex(rgbM[0]); if (h) addColor(h, 3); }
+      if (rgbM) {
+        const h = rgbToHex(rgbM[0]);
+        if (h) addColor(h, 3);
+      }
     }
     // General hex colors
     let m;
     const hexR = new RegExp(hexRegex.source, 'g');
     while ((m = hexR.exec(css)) !== null) addColor('#' + m[1]);
     const rgbR = new RegExp(rgbRegex.source, 'g');
-    while ((m = rgbR.exec(css)) !== null) { const h = rgbToHex(m[0]); if (h) addColor(h); }
+    while ((m = rgbR.exec(css)) !== null) {
+      const h = rgbToHex(m[0]);
+      if (h) addColor(h);
+    }
 
     // Catch hex in gradients (Common in premium designs)
     const gradRegex = /linear-gradient\([^)]*(#[0-9a-fA-F]{3,6})[^)]*\)/gi;
@@ -121,7 +135,10 @@ const extractColorsFromCSS = ($) => {
     let m;
     while ((m = hexR.exec(style)) !== null) addColor('#' + m[1]);
     const rgbR = new RegExp(rgbRegex.source, 'g');
-    while ((m = rgbR.exec(style)) !== null) { const h = rgbToHex(m[0]); if (h) addColor(h); }
+    while ((m = rgbR.exec(style)) !== null) {
+      const h = rgbToHex(m[0]);
+      if (h) addColor(h);
+    }
   });
 
   // 3. Return top colors sorted by frequency
@@ -134,7 +151,7 @@ const extractColorsFromCSS = ($) => {
 /**
  * Extract the most prominent colors from an image URL using node-vibrant.
  */
-const extractColorsFromLogo = async (logoUrl) => {
+const extractColorsFromLogo = async logoUrl => {
   if (!logoUrl) return [];
   try {
     if (logoUrl.toLowerCase().endsWith('.svg')) {
@@ -144,7 +161,7 @@ const extractColorsFromLogo = async (logoUrl) => {
     const palette = await Vibrant.from(logoUrl).getPalette();
     const colors = [];
 
-    const isValid = (hex) => {
+    const isValid = hex => {
       if (!hex) return false;
       const r = parseInt(hex.slice(1, 3), 16);
       const g = parseInt(hex.slice(3, 5), 16);
@@ -152,7 +169,7 @@ const extractColorsFromLogo = async (logoUrl) => {
 
       // Skip backgrounds and high-contrast text noise
       if (r > 240 && g > 240 && b > 240) return false; // Near white
-      if (r < 40 && g < 40 && b < 40) return false;   // Near black (shadows/text)
+      if (r < 40 && g < 40 && b < 40) return false; // Near black (shadows/text)
 
       // Skip grayscale (low saturation)
       const max = Math.max(r, g, b);
@@ -163,13 +180,17 @@ const extractColorsFromLogo = async (logoUrl) => {
     };
 
     const isTooClose = (hex1, hex2) => {
-      const r1 = parseInt(hex1.slice(1, 3), 16), g1 = parseInt(hex1.slice(3, 5), 16), b1 = parseInt(hex1.slice(5, 7), 16);
-      const r2 = parseInt(hex2.slice(1, 3), 16), g2 = parseInt(hex2.slice(3, 5), 16), b2 = parseInt(hex2.slice(5, 7), 16);
+      const r1 = parseInt(hex1.slice(1, 3), 16),
+        g1 = parseInt(hex1.slice(3, 5), 16),
+        b1 = parseInt(hex1.slice(5, 7), 16);
+      const r2 = parseInt(hex2.slice(1, 3), 16),
+        g2 = parseInt(hex2.slice(3, 5), 16),
+        b2 = parseInt(hex2.slice(5, 7), 16);
       const dist = Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
       return dist < 35; // Too similar
     };
 
-    const addUnique = (hex) => {
+    const addUnique = hex => {
       if (isValid(hex) && !colors.some(c => isTooClose(c, hex))) {
         colors.push(hex);
       }
@@ -195,12 +216,12 @@ const findBestLogoUrl = ($, baseUrl) => {
     'meta[property="og:logo"]',
     'meta[name="twitter:logo"]',
     'meta[property="og:image"]', // Use social image as logo fallback
-    'meta[name="twitter:image"]'
+    'meta[name="twitter:image"]',
   ];
 
   for (const s of metaSelectors) {
-     const found = $(s).attr('content');
-     if (found) return resolveToAbsolute(found, baseUrl);
+    const found = $(s).attr('content');
+    if (found) return resolveToAbsolute(found, baseUrl);
   }
 
   // 2. Look for explicit "logo" images in common containers (Very high confidence)
@@ -215,7 +236,7 @@ const findBestLogoUrl = ($, baseUrl) => {
     'img[class*="logo" i]',
     'img[id*="logo" i]',
     'img[class*="brand" i]',
-    'img[alt*="logo" i]'
+    'img[alt*="logo" i]',
   ];
 
   for (const s of logoSelectors) {
@@ -224,11 +245,13 @@ const findBestLogoUrl = ($, baseUrl) => {
   }
 
   // 3. Structural fallback: First image in header or nav (Medium confidence)
-  const structuralLogo = 
-    $('header img').first().attr('src') || 
+  const structuralLogo =
+    $('header img').first().attr('src') ||
     $('nav img').first().attr('src') ||
     $('a[href="/"] img').first().attr('src') ||
-    $('a[href*="' + baseUrl + '"] img').first().attr('src');
+    $('a[href*="' + baseUrl + '"] img')
+      .first()
+      .attr('src');
 
   if (structuralLogo) return resolveToAbsolute(structuralLogo, baseUrl);
 
@@ -242,11 +265,12 @@ const findBestLogoUrl = ($, baseUrl) => {
       for (const item of arr) {
         const type = item?.['@type']?.toLowerCase?.() || '';
         if ((type.includes('organization') || type.includes('brand')) && item.logo) {
-          jsonLdLogo = typeof item.logo === 'string' ? item.logo : item.logo?.url || item.logo?.contentUrl;
+          jsonLdLogo =
+            typeof item.logo === 'string' ? item.logo : item.logo?.url || item.logo?.contentUrl;
           if (jsonLdLogo) break;
         }
       }
-    } catch { }
+    } catch {}
   });
   if (jsonLdLogo) return resolveToAbsolute(jsonLdLogo, baseUrl);
 
@@ -256,7 +280,12 @@ const findBestLogoUrl = ($, baseUrl) => {
     const src = $(img).attr('src');
     const alt = $(img).attr('alt') || '';
     const cls = $(img).attr('class') || '';
-    if (src && (src.toLowerCase().includes('logo') || alt.toLowerCase().includes('logo') || cls.toLowerCase().includes('logo'))) {
+    if (
+      src &&
+      (src.toLowerCase().includes('logo') ||
+        alt.toLowerCase().includes('logo') ||
+        cls.toLowerCase().includes('logo'))
+    ) {
       return resolveToAbsolute(src, baseUrl);
     }
   }
@@ -267,7 +296,7 @@ const findBestLogoUrl = ($, baseUrl) => {
     'link[rel="icon"][sizes="192x192"]',
     'link[rel="icon"][sizes="144x144"]',
     'link[rel="icon"][type*="svg"]',
-    'link[rel*="icon"]'
+    'link[rel*="icon"]',
   ];
 
   for (const s of lowPrioSelectors) {
@@ -322,18 +351,26 @@ const extractColorsFromExternalCSS = async ($, baseUrl) => {
 
   for (const cssUrl of cssLinks) {
     try {
-      const { data: css } = await axios.get(cssUrl, { headers: HEADERS, timeout: 5000, responseType: 'text' });
+      const { data: css } = await axios.get(cssUrl, {
+        headers: HEADERS,
+        timeout: 5000,
+        responseType: 'text',
+      });
       if (typeof css !== 'string') continue;
 
       // Prioritize CSS variables for brand-like names
-      const varRegex = /--(?:primary|brand|accent|main|theme|highlight|color|base)[\w-]*\s*:\s*([#rR][^;}{n]+)/gi;
+      const varRegex =
+        /--(?:primary|brand|accent|main|theme|highlight|color|base)[\w-]*\s*:\s*([#rR][^;}{n]+)/gi;
       let varMatch;
       while ((varMatch = varRegex.exec(css)) !== null) {
         const val = varMatch[1].trim();
         const hexM = val.match(/^#[0-9a-fA-F]{3,6}/);
         if (hexM) addColor(hexM[0], 3);
         const rgbM = val.match(/^rgba?\([^)]+\)/);
-        if (rgbM) { const h = rgbToHex(rgbM[0]); if (h) addColor(h, 3); }
+        if (rgbM) {
+          const h = rgbToHex(rgbM[0]);
+          if (h) addColor(h, 3);
+        }
       }
 
       // General hex colors
@@ -341,7 +378,10 @@ const extractColorsFromExternalCSS = async ($, baseUrl) => {
       let m;
       while ((m = hexR.exec(css)) !== null) addColor('#' + m[1]);
       const rgbR = new RegExp(rgbRegex.source, 'g');
-      while ((m = rgbR.exec(css)) !== null) { const h = rgbToHex(m[0]); if (h) addColor(h); }
+      while ((m = rgbR.exec(css)) !== null) {
+        const h = rgbToHex(m[0]);
+        if (h) addColor(h);
+      }
     } catch (e) {
       console.warn('[ExternalCSS] Could not fetch:', cssUrl, e.message);
     }
@@ -362,11 +402,11 @@ const crawlBrandContext = async (baseUrl, initialHtml = null) => {
   const MAX_PAGES = 8;
 
   try {
-    const html = initialHtml || await fetchHtml(baseUrl, 5000);
+    const html = initialHtml || (await fetchHtml(baseUrl, 5000));
     const $ = cheerio.load(html);
 
     // 1. Initial homepage crawl
-    const extractText = (selector) => {
+    const extractText = selector => {
       const arr = [];
       selector.find('h1, h2, h3, p, li').each((_, el) => {
         const t = $(el).text().trim();
@@ -388,12 +428,29 @@ const crawlBrandContext = async (baseUrl, initialHtml = null) => {
       }
     });
 
-    const priorityKeywords = ['about', 'service', 'product', 'solution', 'company', 'who-we-are', 'what-we-do', 'our-work', 'portfolio', 'team'];
+    const priorityKeywords = [
+      'about',
+      'service',
+      'product',
+      'solution',
+      'company',
+      'who-we-are',
+      'what-we-do',
+      'our-work',
+      'portfolio',
+      'team',
+    ];
     const sortedLinks = Array.from(internalLinks)
-      .filter(link => link !== baseUrl && link !== (baseUrl + '/'))
+      .filter(link => link !== baseUrl && link !== baseUrl + '/')
       .sort((a, b) => {
-        const aScore = priorityKeywords.reduce((acc, k) => acc + (a.toLowerCase().includes(k) ? 1 : 0), 0);
-        const bScore = priorityKeywords.reduce((acc, k) => acc + (b.toLowerCase().includes(k) ? 1 : 0), 0);
+        const aScore = priorityKeywords.reduce(
+          (acc, k) => acc + (a.toLowerCase().includes(k) ? 1 : 0),
+          0
+        );
+        const bScore = priorityKeywords.reduce(
+          (acc, k) => acc + (b.toLowerCase().includes(k) ? 1 : 0),
+          0
+        );
         return bScore - aScore;
       });
 
@@ -428,7 +485,7 @@ const crawlBrandContext = async (baseUrl, initialHtml = null) => {
  * Main function: Scrape metadata from a URL.
  * Returns { brandName, logoUrl, faviconUrl, brandColors, description, domain, siteContext }
  */
-export const extractBrandMetadata = async (targetUrl) => {
+export const extractBrandMetadata = async targetUrl => {
   const url = normalizeUrl(targetUrl);
   const parsed = new URL(url);
   const domain = parsed.hostname.replace('www.', '');
@@ -437,7 +494,9 @@ export const extractBrandMetadata = async (targetUrl) => {
   try {
     html = await fetchHtml(url);
   } catch (e) {
-    console.warn(`[Scraper] Cannot reach ${url}, proceeding with empty context. Error: ${e.message}`);
+    console.warn(
+      `[Scraper] Cannot reach ${url}, proceeding with empty context. Error: ${e.message}`
+    );
   }
 
   const $ = cheerio.load(html);
@@ -456,12 +515,17 @@ export const extractBrandMetadata = async (targetUrl) => {
       const data = JSON.parse($(el).html() || '{}');
       const arr = Array.isArray(data) ? data : [data];
       for (const item of arr) {
-        if (item?.name && item?.['@type']?.toLowerCase?.()?.match(/organization|corporation|brand|localbusiness|website/)) {
+        if (
+          item?.name &&
+          item?.['@type']
+            ?.toLowerCase?.()
+            ?.match(/organization|corporation|brand|localbusiness|website/)
+        ) {
           jsonLdName = item.name;
           break;
         }
       }
-    } catch { }
+    } catch {}
   });
 
   const brandName =
@@ -480,21 +544,25 @@ export const extractBrandMetadata = async (targetUrl) => {
 
   const faviconUrl = resolveToAbsolute(
     $('link[rel="icon"]').first().attr('href') ||
-    $('link[rel="shortcut icon"]').attr('href') ||
-    '/favicon.ico',
+      $('link[rel="shortcut icon"]').attr('href') ||
+      '/favicon.ico',
     url
   );
 
   // 4. Color extraction: CSS page colors (most reliable) + logo vibrant + meta theme-color
   // Step A: Extract from inline <style> tags on the page
   let cssColors = [];
-  try { cssColors = extractColorsFromCSS($); } catch (e) { console.warn('[CSS Colors]', e.message); }
+  try {
+    cssColors = extractColorsFromCSS($);
+  } catch (e) {
+    console.warn('[CSS Colors]', e.message);
+  }
 
   // Step B: Extract from external CSS stylesheets (concurrent with logo fetch)
   let [externalCssColors, logoColors] = await Promise.allSettled([
     extractColorsFromExternalCSS($, url),
-    logoUrl ? extractColorsFromLogo(logoUrl) : Promise.resolve([])
-  ]).then(results => results.map(r => r.status === 'fulfilled' ? r.value : []));
+    logoUrl ? extractColorsFromLogo(logoUrl) : Promise.resolve([]),
+  ]).then(results => results.map(r => (r.status === 'fulfilled' ? r.value : [])));
 
   // Step C: Meta theme-color tags
   const themeColor = $('meta[name="theme-color"]').attr('content');
@@ -511,11 +579,13 @@ export const extractBrandMetadata = async (targetUrl) => {
 
   // Deduplicate while preserving priority order
   const colorSeen = new Set();
-  let brandColors = allColors.filter(c => {
-    if (!c || colorSeen.has(c)) return false;
-    colorSeen.add(c);
-    return true;
-  }).slice(0, 5);
+  let brandColors = allColors
+    .filter(c => {
+      if (!c || colorSeen.has(c)) return false;
+      colorSeen.add(c);
+      return true;
+    })
+    .slice(0, 5);
 
   // No hardcoded fallback here. If empty, the AI enrichment step will suggest colors.
 
@@ -555,9 +625,31 @@ ${siteContext.substring(0, 8000) || 'No main content found.'}`;
     const raw = (await AskVertexRaw(aiPrompt)).trim().replace(/```json\s*|\s*```/g, '');
     const parsed = JSON.parse(raw);
     description = parsed.description || metaDesc;
-    toneOfVoice = ['Professional', 'Casual', 'Bold', 'Friendly'].includes(parsed.toneOfVoice) ? parsed.toneOfVoice : 'Professional';
-    ctaStyle = ['Direct', 'Engagement', 'Storytelling'].includes(parsed.ctaStyle) ? parsed.ctaStyle : 'Direct';
-    targetRegion = ['Global', 'Indian', 'American', 'British', 'Australian', 'Chinese', 'Japanese', 'Brazilian', 'French', 'German', 'Spanish', 'Nigerian', 'Pakistani', 'Egyptian', 'Mixed'].includes(parsed.targetRegion) ? parsed.targetRegion : 'Global';
+    toneOfVoice = ['Professional', 'Casual', 'Bold', 'Friendly'].includes(parsed.toneOfVoice)
+      ? parsed.toneOfVoice
+      : 'Professional';
+    ctaStyle = ['Direct', 'Engagement', 'Storytelling'].includes(parsed.ctaStyle)
+      ? parsed.ctaStyle
+      : 'Direct';
+    targetRegion = [
+      'Global',
+      'Indian',
+      'American',
+      'British',
+      'Australian',
+      'Chinese',
+      'Japanese',
+      'Brazilian',
+      'French',
+      'German',
+      'Spanish',
+      'Nigerian',
+      'Pakistani',
+      'Egyptian',
+      'Mixed',
+    ].includes(parsed.targetRegion)
+      ? parsed.targetRegion
+      : 'Global';
     industry = parsed.industry || '';
   } catch (e) {
     // Fallback to meta description
@@ -569,7 +661,8 @@ ${siteContext.substring(0, 8000) || 'No main content found.'}`;
     logoUrl,
     faviconUrl,
     brandColors: [...new Set(brandColors.map(c => c.toLowerCase()))].slice(0, 5),
-    description: description || metaDesc || `Official platform and digital presence for ${brandName}.`,
+    description:
+      description || metaDesc || `Official platform and digital presence for ${brandName}.`,
     toneOfVoice,
     ctaStyle,
     targetRegion,

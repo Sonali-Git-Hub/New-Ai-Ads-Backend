@@ -1,37 +1,54 @@
-import express from "express";
-import mongoose from "mongoose";
-import { v4 as uuidv4 } from "uuid";
-import ChatSession from "../models/ChatSession.js";
-import { generativeModel, genAIInstance, modelName as primaryModelName } from "../config/vertex.js";
-import userModel from "../models/User.js";
-import Guest from "../models/Guest.js";
-import { verifyToken, optionalVerifyToken } from "../middleware/authorization.js";
-import { identifyGuest } from "../middleware/guestMiddleware.js";
-import { upload } from "../services/cloudinary.service.js";
-import { uploadToGCS, gcsFilename, getSignedUrl } from "../services/gcs.service.js";
-import mammoth from "mammoth";
-import { detectMode, getModeSystemInstruction } from "../utils/modeDetection.js";
-import { detectIntent, extractReminderDetails, detectLanguage, getVoiceSystemInstruction } from "../utils/voiceAssistant.js";
-import Reminder from "../models/Reminder.js";
-import { requiresWebSearch, extractSearchQuery, processSearchResults, getWebSearchSystemInstruction, getCachedSearch, setCachedSearch } from "../utils/webSearch.js";
-import { performWebSearch } from "../services/searchService.js";
-import { convertFile } from "../utils/fileConversion.js";
+import express from 'express';
+import mongoose from 'mongoose';
+import { v4 as uuidv4 } from 'uuid';
+import ChatSession from '../models/ChatSession.js';
+import { generativeModel, genAIInstance, modelName as primaryModelName } from '../config/vertex.js';
+import userModel from '../models/User.js';
+import Guest from '../models/Guest.js';
+import { verifyToken, optionalVerifyToken } from '../middleware/authorization.js';
+import { identifyGuest } from '../middleware/guestMiddleware.js';
+import { upload } from '../services/cloudinary.service.js';
+import { uploadToGCS, gcsFilename, getSignedUrl } from '../services/gcs.service.js';
+import mammoth from 'mammoth';
+import { detectMode, getModeSystemInstruction } from '../utils/modeDetection.js';
+import {
+  detectIntent,
+  extractReminderDetails,
+  detectLanguage,
+  getVoiceSystemInstruction,
+} from '../utils/voiceAssistant.js';
+import Reminder from '../models/Reminder.js';
+import {
+  requiresWebSearch,
+  extractSearchQuery,
+  processSearchResults,
+  getWebSearchSystemInstruction,
+  getCachedSearch,
+  setCachedSearch,
+} from '../utils/webSearch.js';
+import { performWebSearch } from '../services/searchService.js';
+import { convertFile } from '../utils/fileConversion.js';
 import officeParser from 'officeparser';
-import { generateVideoFromPrompt } from "../controllers/videoController.js";
-import { generateImageFromPrompt } from "../controllers/image.controller.js";
-import { generateFollowUpPrompts } from "../utils/imagePromptController.js";
-import { executeImagePipeline, executeVideoPipeline } from "../services/generationPipeline.js";
-import { selectVideoModel } from "../services/modelSelector.js";
-import { getMemoryContext, extractUserMemory, updateMemory } from "../utils/memoryService.js";
-import { subscriptionService, checkPremiumAccess, checkQuota, incrementQuota } from '../services/subscriptionService.js';
-import { retrieveContextFromRag, detectRAGNeed } from "../services/vertex.service.js";
-import * as configService from "../services/configService.js";
-import Knowledge from "../models/Knowledge.model.js";
-import * as webSearchService from "../services/webSearch.service.js";
-import * as deepSearchService from "../services/deepSearch.service.js";
-import memoryService from "../services/memory.service.js";
-import * as aiService from "../services/ai.service.js";
-import axios from "axios";
+import { generateVideoFromPrompt } from '../controllers/videoController.js';
+import { generateImageFromPrompt } from '../controllers/image.controller.js';
+import { generateFollowUpPrompts } from '../utils/imagePromptController.js';
+import { executeImagePipeline, executeVideoPipeline } from '../services/generationPipeline.js';
+import { selectVideoModel } from '../services/modelSelector.js';
+import { getMemoryContext, extractUserMemory, updateMemory } from '../utils/memoryService.js';
+import {
+  subscriptionService,
+  checkPremiumAccess,
+  checkQuota,
+  incrementQuota,
+} from '../services/subscriptionService.js';
+import { retrieveContextFromRag, detectRAGNeed } from '../services/vertex.service.js';
+import * as configService from '../services/configService.js';
+import Knowledge from '../models/Knowledge.model.js';
+import * as webSearchService from '../services/webSearch.service.js';
+import * as deepSearchService from '../services/deepSearch.service.js';
+import memoryService from '../services/memory.service.js';
+import * as aiService from '../services/ai.service.js';
+import axios from 'axios';
 
 const router = express.Router();
 
@@ -47,20 +64,20 @@ const checkGuestLimits = async (req, sessionId) => {
 
   // 1. Session Count Limit (Max 5 sessions)
   const sessionCount = await ChatSession.countDocuments({ guestId });
-  
+
   // Check if current session exists
   const sessionExists = await ChatSession.findOne({ sessionId, guestId });
-  
+
   // If we're trying to start a 6th session
   if (!sessionExists && sessionCount >= 5) {
-    return { allowed: false, reason: "GUEST_SESSIONS_EXCEEDED" };
+    return { allowed: false, reason: 'GUEST_SESSIONS_EXCEEDED' };
   }
 
   // 2. Chat Count Limit per Session (Max 10 user messages)
   if (sessionExists) {
     const userMessageCount = sessionExists.messages.filter(m => m.role === 'user').length;
     if (userMessageCount >= 10) {
-      return { allowed: false, reason: "GUEST_CHATS_EXCEEDED" };
+      return { allowed: false, reason: 'GUEST_CHATS_EXCEEDED' };
     }
   }
 
@@ -68,20 +85,36 @@ const checkGuestLimits = async (req, sessionId) => {
 };
 
 // --- CORE CHAT ENDPOINT ---
-router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
-  let { content, history, systemInstruction, image, video, document, language, model, mode, sessionId, userMsgId, aiMsgId, aspectRatio, modelId: reqModelId, skipSession } = req.body;
+router.post('/', optionalVerifyToken, identifyGuest, async (req, res) => {
+  let {
+    content,
+    history,
+    systemInstruction,
+    image,
+    video,
+    document,
+    language,
+    model,
+    mode,
+    sessionId,
+    userMsgId,
+    aiMsgId,
+    aspectRatio,
+    modelId: reqModelId,
+    skipSession,
+  } = req.body;
 
   // Normalize mobile-specific tool modes to backend formats
-  if (mode === "webSearch") mode = "web_search";
-  if (mode === "deepSearch") mode = "DEEP_SEARCH";
-  if (mode === "codeWriter") mode = "CODE_WRITER";
-  if (mode === "aiLegal" || mode === "legal" || mode === "LEGAL") mode = "LEGAL_TOOLKIT";
+  if (mode === 'webSearch') mode = 'web_search';
+  if (mode === 'deepSearch') mode = 'DEEP_SEARCH';
+  if (mode === 'codeWriter') mode = 'CODE_WRITER';
+  if (mode === 'aiLegal' || mode === 'legal' || mode === 'LEGAL') mode = 'LEGAL_TOOLKIT';
 
   try {
     // 1. LIMIT & CREDIT CHECKS
     const limitCheck = await checkGuestLimits(req, sessionId);
     if (!limitCheck.allowed) {
-      return res.status(403).json({ error: "LIMIT_REACHED", reason: limitCheck.reason });
+      return res.status(403).json({ error: 'LIMIT_REACHED', reason: limitCheck.reason });
     }
 
     let toolsRequested = [];
@@ -94,7 +127,8 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
     } else {
       toolsRequested.push('chat');
     }
-    if (document && (Array.isArray(document) ? document.length > 0 : document.base64Data)) toolsRequested.push('convert_document');
+    if (document && (Array.isArray(document) ? document.length > 0 : document.base64Data))
+      toolsRequested.push('convert_document');
 
     if (req.user) {
       // Early Admin Bypass
@@ -106,12 +140,12 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
             const quotaCheck = await checkQuota(req.user.id || req.user._id, tool);
             if (!quotaCheck.allowed) {
               const displayNames = {
-                'chat': 'AISA Chat',
-                'web_search': 'Web Search',
-                'deep_search': 'Deep Search',
-                'DEEP_SEARCH': 'Deep Search',
-                'code_writer': 'Code Writer',
-                'legal_toolkit': 'AI Legal™ Advisor'
+                chat: 'AISA Chat',
+                web_search: 'Web Search',
+                deep_search: 'Deep Search',
+                DEEP_SEARCH: 'Deep Search',
+                code_writer: 'Code Writer',
+                legal_toolkit: 'AI Legal™ Advisor',
               };
               return res.status(403).json({
                 success: false,
@@ -121,13 +155,15 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
                 planKey: quotaCheck.planKey,
                 used: quotaCheck.used,
                 limit: quotaCheck.limit,
-                toolName: displayNames[tool] || tool
+                toolName: displayNames[tool] || tool,
               });
             }
           }
         } catch (subError) {
           console.error('[QuotaSystem] Check failed:', subError);
-          return res.status(403).json({ success: false, code: "QUOTA_EXCEEDED", message: subError.message });
+          return res
+            .status(403)
+            .json({ success: false, code: 'QUOTA_EXCEEDED', message: subError.message });
         }
       }
     }
@@ -135,54 +171,62 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
     // 2. PRE-PROCESSING: Extract text from DOCX files (Gemini/Vertex AI does not support .docx natively)
     let activeDocContent = null;
     let filteredDocuments = document;
-    
+
     if (document && Array.isArray(document) && document.length > 0) {
       const docTexts = [];
       const validDocs = [];
-      
+
       for (const doc of document) {
         const isWord = doc.mimeType?.includes('word') || doc.name?.match(/\.(docx|doc)$/i);
         const isRtf = doc.mimeType?.includes('rtf') || doc.name?.match(/\.rtf$/i);
-        
+
         if ((isWord || isRtf) && doc.base64Data) {
           try {
             const buffer = Buffer.from(doc.base64Data, 'base64');
-            let extractedText = "";
-            
+            let extractedText = '';
+
             if (isWord) {
-              const parser = (officeParser && officeParser.parseOfficeAsync) ? officeParser : (officeParser?.default || officeParser);
+              const parser =
+                officeParser && officeParser.parseOfficeAsync
+                  ? officeParser
+                  : officeParser?.default || officeParser;
               try {
                 if (parser && typeof parser.parseOfficeAsync === 'function') {
                   extractedText = await parser.parseOfficeAsync(buffer);
                 } else {
-                  throw new Error("officeParser not properly loaded");
+                  throw new Error('officeParser not properly loaded');
                 }
               } catch (officeErr) {
-                console.warn("[Mammoth Fallback] officeparser failed or not loaded:", officeErr.message);
+                console.warn(
+                  '[Mammoth Fallback] officeparser failed or not loaded:',
+                  officeErr.message
+                );
                 const result = await mammoth.extractRawText({ buffer });
                 extractedText = result.value;
               }
             } else if (isRtf) {
-               // Basic RTF to Text Regex extraction
-               const rtfContent = buffer.toString('utf-8');
-               extractedText = rtfContent
-                 .replace(/\\([a-z]{1,32})(-?\d+)? ?/g, '') // Strip RTF keywords
-                 .replace(/\{[^}]+\}/g, '') // Strip RTF groups
-                 .replace(/\r?\n/g, ' ') // Flatten newlines
-                 .trim();
+              // Basic RTF to Text Regex extraction
+              const rtfContent = buffer.toString('utf-8');
+              extractedText = rtfContent
+                .replace(/\\([a-z]{1,32})(-?\d+)? ?/g, '') // Strip RTF keywords
+                .replace(/\{[^}]+\}/g, '') // Strip RTF groups
+                .replace(/\r?\n/g, ' ') // Flatten newlines
+                .trim();
             }
-            
+
             if (extractedText) {
-              docTexts.push(`[${isRtf ? 'RTF' : 'Word'} Document Content: ${doc.name || 'Untitled'}]\n${extractedText}`);
+              docTexts.push(
+                `[${isRtf ? 'RTF' : 'Word'} Document Content: ${doc.name || 'Untitled'}]\n${extractedText}`
+              );
             }
           } catch (mErr) {
-            console.error("[Document Extraction Error]", mErr);
+            console.error('[Document Extraction Error]', mErr);
           }
         } else {
           validDocs.push(doc);
         }
       }
-      
+
       if (docTexts.length > 0) {
         activeDocContent = docTexts.join('\n\n---\n\n');
       }
@@ -200,10 +244,10 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
       conversationId: sessionId,
       userId: req.user?.id || req.user?._id,
       model,
-      history
+      history,
     });
 
-    let reply = chatResponse.text || "";
+    let reply = chatResponse.text || '';
     let isWebSearchResponse = chatResponse.isRealTime || false;
     let searchSources = chatResponse.sources || [];
     let detectedMode = chatResponse.mode || mode || 'CHAT';
@@ -215,7 +259,7 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
       isRealTime: isWebSearchResponse,
       sources: searchSources,
       language: language || 'English',
-      suggestions: chatResponse.suggestions || []
+      suggestions: chatResponse.suggestions || [],
     };
 
     try {
@@ -224,55 +268,65 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
       if (jsonMatch) {
         try {
           data = JSON.parse(jsonMatch[0]);
-          reply = (reply.replace(jsonMatch[0], '').trim()) || "Action processed.";
-        } catch (e) { /* ignore parse error */ }
+          reply = reply.replace(jsonMatch[0], '').trim() || 'Action processed.';
+        } catch (e) {
+          /* ignore parse error */
+        }
       }
 
       if (data.action === 'generate_image' && data.prompt) {
         try {
+          if (req.user) {
+            const quotaCheck = await checkQuota(req.user.id || req.user._id, 'generate_image');
+            if (!quotaCheck.allowed) {
+              return res.status(403).json({
+                success: false,
+                code: quotaCheck.code,
+                error: quotaCheck.reason,
+                message: quotaCheck.reason,
+                planKey: quotaCheck.planKey,
+                used: quotaCheck.used,
+                limit: quotaCheck.limit,
+                toolName: 'Image Generation',
+              });
+            }
+          }
+
+          const pipelineResult = await executeImagePipeline(
+            data.prompt,
+            async (finalPrompt, activeModel) => {
+              return await generateImageFromPrompt(
+                finalPrompt,
+                null,
+                aspectRatio || '1:1',
+                activeModel
+              );
+            },
+            { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
+          );
+
+          if (pipelineResult.url) {
+            finalResponse.imageUrl = pipelineResult.url;
+            finalResponse.reply = reply;
+
+            // 🧠 Generate Smart Prompts for the Image
+            const followUpPrompts = await generateFollowUpPrompts(
+              data.prompt,
+              pipelineResult.url
+            ).catch(() => []);
+            finalResponse.suggestions = followUpPrompts;
+
             if (req.user) {
-              const quotaCheck = await checkQuota(req.user.id || req.user._id, 'generate_image');
-              if (!quotaCheck.allowed) {
-                return res.status(403).json({
-                  success: false,
-                  code: quotaCheck.code,
-                  error: quotaCheck.reason,
-                  message: quotaCheck.reason,
-                  planKey: quotaCheck.planKey,
-                  used: quotaCheck.used,
-                  limit: quotaCheck.limit,
-                  toolName: 'Image Generation'
-                });
-              }
+              await incrementQuota(req.user.id || req.user._id, 'generate_image').catch(e =>
+                console.error(`[QuotaSystem] Image increment failed:`, e.message)
+              );
             }
-
-            const pipelineResult = await executeImagePipeline(
-                data.prompt,
-                async (finalPrompt, activeModel) => {
-                    return await generateImageFromPrompt(finalPrompt, null, aspectRatio || '1:1', activeModel);
-                },
-                { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
-            );
-            
-            if (pipelineResult.url) {
-                finalResponse.imageUrl = pipelineResult.url;  
-                finalResponse.reply = reply;
-
-                // 🧠 Generate Smart Prompts for the Image
-                const followUpPrompts = await generateFollowUpPrompts(data.prompt, pipelineResult.url).catch(() => []);
-                finalResponse.suggestions = followUpPrompts;
-
-                if (req.user) {
-                  await incrementQuota(req.user.id || req.user._id, 'generate_image').catch(e =>
-                    console.error(`[QuotaSystem] Image increment failed:`, e.message)
-                  );
-                }
-            }
+          }
         } catch (pipeErr) {
-            console.error("[MediaGen] generate_image pipeline error:", pipeErr);
+          console.error('[MediaGen] generate_image pipeline error:', pipeErr);
         }
       } else if (data.action === 'modify_image' && data.prompt) {
-        let sourceImage = (Array.isArray(image) && image.length > 0) ? image[0] : (image || null);
+        let sourceImage = Array.isArray(image) && image.length > 0 ? image[0] : image || null;
         if (sourceImage) {
           try {
             if (req.user) {
@@ -284,17 +338,22 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
                   error: quotaCheck.reason,
                   message: quotaCheck.reason,
                   planKey: quotaCheck.planKey,
-                  toolName: 'Image Editing'
+                  toolName: 'Image Editing',
                 });
               }
             }
 
             const pipelineResult = await executeImagePipeline(
-                data.prompt,
-                async (finalPrompt, activeModel) => {
-                    return await generateImageFromPrompt(finalPrompt, sourceImage, aspectRatio || '1:1', activeModel);
-                },
-                { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
+              data.prompt,
+              async (finalPrompt, activeModel) => {
+                return await generateImageFromPrompt(
+                  finalPrompt,
+                  sourceImage,
+                  aspectRatio || '1:1',
+                  activeModel
+                );
+              },
+              { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
             );
 
             if (pipelineResult.url) {
@@ -302,11 +361,14 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
               finalResponse.reply = reply;
 
               // 🧠 Generate Smart Prompts for the Edited Image
-              const followUpPrompts = await generateFollowUpPrompts(data.prompt, pipelineResult.url).catch(() => []);
+              const followUpPrompts = await generateFollowUpPrompts(
+                data.prompt,
+                pipelineResult.url
+              ).catch(() => []);
               finalResponse.suggestions = followUpPrompts;
             }
           } catch (pipeErr) {
-              console.error("[MediaGen] modify_image pipeline error:", pipeErr);
+            console.error('[MediaGen] modify_image pipeline error:', pipeErr);
           }
         }
       } else if (data.action === 'generate_video' && data.prompt) {
@@ -322,16 +384,27 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
                 planKey: quotaCheck.planKey,
                 used: quotaCheck.used,
                 limit: quotaCheck.limit,
-                toolName: 'Video Generation'
+                toolName: 'Video Generation',
               });
             }
           }
 
-          const resolvedVideoModel = selectVideoModel(reqModelId, 'fast', req.user?.isPremium || false);
+          const resolvedVideoModel = selectVideoModel(
+            reqModelId,
+            'fast',
+            req.user?.isPremium || false
+          );
           const pipelineResult = await executeVideoPipeline(
             data.prompt,
             async (refinedPrompt, activeModel) => {
-              return await generateVideoFromPrompt(refinedPrompt, 5, 'fast', '16:9', activeModel, '1080p');
+              return await generateVideoFromPrompt(
+                refinedPrompt,
+                5,
+                'fast',
+                '16:9',
+                activeModel,
+                '1080p'
+              );
             },
             { modelId: resolvedVideoModel, enhance: true }
           );
@@ -350,31 +423,37 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
         }
       } else if (data.action === 'file_conversion' && (image || document)) {
         try {
-          const docToConvert = (Array.isArray(document) ? document[0] : document) || (Array.isArray(image) ? image[0] : image);
-          
+          const docToConvert =
+            (Array.isArray(document) ? document[0] : document) ||
+            (Array.isArray(image) ? image[0] : image);
+
           if (docToConvert && docToConvert.base64Data) {
             const buffer = Buffer.from(docToConvert.base64Data, 'base64');
-            const sourceFormat = data.source_format || (docToConvert.mimeType?.includes('pdf') ? 'pdf' : 'docx');
+            const sourceFormat =
+              data.source_format || (docToConvert.mimeType?.includes('pdf') ? 'pdf' : 'docx');
             const targetFormat = data.target_format || (sourceFormat === 'pdf' ? 'docx' : 'pdf');
-            
+
             const convertedBuffer = await convertFile(buffer, sourceFormat, targetFormat);
-            
+
             if (convertedBuffer) {
               finalResponse.conversion = {
                 file: convertedBuffer.toString('base64'),
                 fileName: `aisa_converted_${Date.now()}.${targetFormat}`,
-                mimeType: targetFormat === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                mimeType:
+                  targetFormat === 'pdf'
+                    ? 'application/pdf'
+                    : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
               };
               finalResponse.reply = `I have successfully converted **${docToConvert.name || 'your file'}** to **${targetFormat.toUpperCase()}** format. 📄 You can download it using the icon above.`;
             }
           }
         } catch (convErr) {
-          console.error("[FILE CONVERSION ERROR]", convErr);
+          console.error('[FILE CONVERSION ERROR]', convErr);
           finalResponse.reply = reply + `\n\n*(Error: Conversion failed - ${convErr.message})*`;
         }
       }
     } catch (e) {
-      console.warn("[MediaGen] Setup failed", e);
+      console.warn('[MediaGen] Setup failed', e);
     }
 
     finalResponse.reply = finalResponse.reply || reply;
@@ -387,47 +466,56 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
 
     console.log(`[BACKEND-CHAT] Session ID: ${sessionId} | Content Len: ${content?.length}`);
     let session = await ChatSession.findOne({ sessionId });
-    const isGenericTitle = !session ||
-      session.title === "New Chat" ||
-      session.title === "Greeting" ||
-      session.title === "General Chat" ||
+    const isGenericTitle =
+      !session ||
+      session.title === 'New Chat' ||
+      session.title === 'Greeting' ||
+      session.title === 'General Chat' ||
       (session.title && session.title.includes('...'));
-      
-    console.log(`[BACKEND-CHAT] Session found: ${!!session} | Generic Title: ${isGenericTitle} | Title: ${session?.title}`);
+
+    console.log(
+      `[BACKEND-CHAT] Session found: ${!!session} | Generic Title: ${isGenericTitle} | Title: ${session?.title}`
+    );
     const userId = req.user ? req.user.id : null;
 
     if (!session) {
-      const words = (content || "").trim().split(/\s+/);
-      const aiTitle = words.slice(0, 5).join(' ') + (words.length > 5 ? '...' : '') || "New Chat";
+      const words = (content || '').trim().split(/\s+/);
+      const aiTitle = words.slice(0, 5).join(' ') + (words.length > 5 ? '...' : '') || 'New Chat';
       // ── Dual AI Architecture: tag each session as GENERAL or CASE ──────────
       const sessionTypeTag = req.body.sessionType === 'CASE' ? 'CASE' : 'GENERAL';
-      const caseIdValue = req.body.caseId || (sessionTypeTag === 'CASE' ? (req.body.projectId || null) : null);
+      const caseIdValue =
+        req.body.caseId || (sessionTypeTag === 'CASE' ? req.body.projectId || null : null);
       // ───────────────────────────────────────────────────────────────────────
       session = new ChatSession({
         sessionId: sessionId || `temp_${Date.now()}`,
         userId: userId || null,
         guestId: req.guest?.guestId || null,
-        projectId: (req.body.projectId === 'default' || req.body.projectId === 'all') ? null : (req.body.projectId || null),
+        projectId:
+          req.body.projectId === 'default' || req.body.projectId === 'all'
+            ? null
+            : req.body.projectId || null,
         caseId: caseIdValue ? caseIdValue : null,
         sessionType: sessionTypeTag,
-        title: aiTitle || "New Chat",
+        title: aiTitle || 'New Chat',
         detectedMode: detectedMode || 'NORMAL_CHAT',
         activeTool: req.body.activeTool || (mode === 'LEGAL_TOOLKIT' ? 'General Legal Chat' : null),
-        messages: []
+        messages: [],
       });
-      if (userId) await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
+      if (userId)
+        await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
     } else if (session) {
       if (isGenericTitle) {
-        const words = (content || "").trim().split(/\s+/);
-        const aiTitle = words.slice(0, 5).join(' ') + (words.length > 5 ? '...' : '') || "New Chat";
+        const words = (content || '').trim().split(/\s+/);
+        const aiTitle = words.slice(0, 5).join(' ') + (words.length > 5 ? '...' : '') || 'New Chat';
         if (aiTitle) session.title = aiTitle;
       }
-      
+
       // Update mode and tool if provided
       if (detectedMode) session.detectedMode = detectedMode;
       if (req.body.activeTool) session.activeTool = req.body.activeTool;
-      else if (mode === 'LEGAL_TOOLKIT' && !session.activeTool) session.activeTool = 'General Legal Chat';
-      
+      else if (mode === 'LEGAL_TOOLKIT' && !session.activeTool)
+        session.activeTool = 'General Legal Chat';
+
       session.lastModified = Date.now();
       await session.save();
       finalResponse.title = session.title;
@@ -436,13 +524,15 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
 
     // 5. ATOMIC DB SYNC (Critical Fallback for Chat Persistence)
     // Check if user message already pushed by frontend sync endpoint to prevent duplicates
-    const hasUserMsg = session.messages.some(m => m.id === userMsgId || (m.role === 'user' && m.content === content));
+    const hasUserMsg = session.messages.some(
+      m => m.id === userMsgId || (m.role === 'user' && m.content === content)
+    );
     if (!hasUserMsg) {
       session.messages.push({
         id: userMsgId || `be_${Date.now()}`,
         role: 'user',
-        content: content || (image ? "Image interaction" : "Action"),
-        timestamp: Date.now()
+        content: content || (image ? 'Image interaction' : 'Action'),
+        timestamp: Date.now(),
       });
     }
 
@@ -450,14 +540,14 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
     session.messages.push({
       id: aiMsgId || `be_ai_${Date.now() + 1}`,
       role: 'model',
-      content: finalResponse.reply || "Thinking...",
+      content: finalResponse.reply || 'Thinking...',
       timestamp: Date.now() + 1,
       isRealTime: finalResponse.isRealTime,
       sources: finalResponse.sources,
       imageUrl: finalResponse.imageUrl,
       videoUrl: finalResponse.videoUrl,
       conversion: finalResponse.conversion,
-      suggestions: finalResponse.suggestions
+      suggestions: finalResponse.suggestions,
     });
 
     session.lastModified = Date.now();
@@ -467,18 +557,17 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
 
     const finalUserId = req.user?.id || req.user?._id;
     if (finalUserId) {
-        await incrementQuota(finalUserId, 'chat').catch(e =>
-            console.error(`[QuotaSystem] Chat increment failed for ${finalUserId}: ${e.message}`)
-        );
+      await incrementQuota(finalUserId, 'chat').catch(e =>
+        console.error(`[QuotaSystem] Chat increment failed for ${finalUserId}: ${e.message}`)
+      );
     }
 
     return res.status(200).json(finalResponse);
-
   } catch (err) {
     if (mongoose.connection.readyState !== 1) {
-      return res.status(200).json({ reply: "dbDemoModeMessage", detectedMode: 'NORMAL_CHAT' });
+      return res.status(200).json({ reply: 'dbDemoModeMessage', detectedMode: 'NORMAL_CHAT' });
     }
-    console.error("Interaction failed:", err);
+    console.error('Interaction failed:', err);
     return res.status(500).json({ error: err.message });
   }
 });
@@ -504,17 +593,20 @@ router.get('/', optionalVerifyToken, identifyGuest, async (req, res) => {
       if (sessionType === 'CASE' && (caseId || projectId)) {
         // Case Assistant: only conversations belonging to this specific case
         const resolvedCaseId = caseId || projectId;
-        query.$or = [
-          { caseId: resolvedCaseId },
-          { projectId: resolvedCaseId }
-        ];
+        query.$or = [{ caseId: resolvedCaseId }, { projectId: resolvedCaseId }];
         query.sessionType = 'CASE';
       } else if (sessionType === 'GENERAL') {
         // General AI Chat: only sessions with no case/project linkage
         query.sessionType = 'GENERAL';
         query.projectId = { $in: [null, undefined] };
         query.caseId = { $in: [null, undefined] };
-      } else if (projectId && projectId !== 'null' && projectId !== 'undefined' && projectId !== 'default' && projectId !== 'all') {
+      } else if (
+        projectId &&
+        projectId !== 'null' &&
+        projectId !== 'undefined' &&
+        projectId !== 'default' &&
+        projectId !== 'all'
+      ) {
         // Legacy: projectId-based filtering (backwards compat)
         query.projectId = projectId;
       } else {
@@ -524,7 +616,9 @@ router.get('/', optionalVerifyToken, identifyGuest, async (req, res) => {
       // ─────────────────────────────────────────────────────────────────────
 
       sessions = await ChatSession.find(query)
-        .select('sessionId title lastModified userId projectId caseId sessionType activeTool detectedMode')
+        .select(
+          'sessionId title lastModified userId projectId caseId sessionType activeTool detectedMode'
+        )
         .sort({ lastModified: -1 });
     } else if (guestId) {
       const guestQuery = { guestId: guestId };
@@ -562,10 +656,12 @@ router.get('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res) =
     if (userId) {
       const currentUserId = userId.toString();
       if (session.userId && session.userId.toString() !== currentUserId) {
-        console.warn(`[AUTH] Access denied for user ${currentUserId} on session ${sessionId} owned by ${session.userId}`);
-        return res.status(403).json({ error: "Access denied" });
+        console.warn(
+          `[AUTH] Access denied for user ${currentUserId} on session ${sessionId} owned by ${session.userId}`
+        );
+        return res.status(403).json({ error: 'Access denied' });
       }
-      
+
       // Auto-claim unowned sessions if logged in
       if (!session.userId) {
         console.log(`[AUTH] User ${currentUserId} claiming unowned guest session ${sessionId}`);
@@ -575,8 +671,10 @@ router.get('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res) =
       }
     } else if (guestId) {
       if (session.guestId && session.guestId !== guestId) {
-         console.warn(`[AUTH] Access denied for guest ${guestId} on session ${sessionId} owned by guest ${session.guestId}`);
-         return res.status(403).json({ error: 'Access denied' });
+        console.warn(
+          `[AUTH] Access denied for guest ${guestId} on session ${sessionId} owned by guest ${session.guestId}`
+        );
+        return res.status(403).json({ error: 'Access denied' });
       }
     }
 
@@ -589,26 +687,26 @@ router.get('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res) =
       for (let msg of session.messages) {
         // Refreash Image URLs
         if (msg.imageUrl && msg.imageUrl.includes(bucketName)) {
-           // Extract path: everything between 'aisa_objects/' and the '?' (if present) or end of string
-           const pathPart = msg.imageUrl.split(`${bucketName}/`)[1]?.split('?')[0];
-           if (pathPart) {
-             const newUrl = await getSignedUrl(decodeURIComponent(pathPart));
-             if (newUrl !== msg.imageUrl) {
-               msg.imageUrl = newUrl;
-               needsSave = true;
-             }
-           }
+          // Extract path: everything between 'aisa_objects/' and the '?' (if present) or end of string
+          const pathPart = msg.imageUrl.split(`${bucketName}/`)[1]?.split('?')[0];
+          if (pathPart) {
+            const newUrl = await getSignedUrl(decodeURIComponent(pathPart));
+            if (newUrl !== msg.imageUrl) {
+              msg.imageUrl = newUrl;
+              needsSave = true;
+            }
+          }
         }
         // Refresh Video URLs
         if (msg.videoUrl && msg.videoUrl.includes(bucketName)) {
-           const pathPart = msg.videoUrl.split(`${bucketName}/`)[1]?.split('?')[0];
-           if (pathPart) {
-             const newUrl = await getSignedUrl(decodeURIComponent(pathPart));
-             if (newUrl !== msg.videoUrl) {
-               msg.videoUrl = newUrl;
-               needsSave = true;
-             }
-           }
+          const pathPart = msg.videoUrl.split(`${bucketName}/`)[1]?.split('?')[0];
+          if (pathPart) {
+            const newUrl = await getSignedUrl(decodeURIComponent(pathPart));
+            if (newUrl !== msg.videoUrl) {
+              msg.videoUrl = newUrl;
+              needsSave = true;
+            }
+          }
         }
       }
 
@@ -660,7 +758,7 @@ router.post('/:sessionId/message', optionalVerifyToken, identifyGuest, async (re
     // 1. LIMIT & CREDIT CHECKS FOR GUESTS
     const limitCheck = await checkGuestLimits(req, sessionId);
     if (!limitCheck.allowed) {
-      return res.status(403).json({ error: "LIMIT_REACHED", reason: limitCheck.reason });
+      return res.status(403).json({ error: 'LIMIT_REACHED', reason: limitCheck.reason });
     }
 
     if (!message) return res.status(400).json({ error: 'Message is required' });
@@ -673,13 +771,17 @@ router.post('/:sessionId/message', optionalVerifyToken, identifyGuest, async (re
         sessionId,
         userId: userId || null,
         guestId: guestId || null,
-        projectId: (req.body.projectId === 'default' || req.body.projectId === 'all') ? null : (req.body.projectId || null),
-        title: title || "New Chat",
+        projectId:
+          req.body.projectId === 'default' || req.body.projectId === 'all'
+            ? null
+            : req.body.projectId || null,
+        title: title || 'New Chat',
         detectedMode: req.body.mode || 'NORMAL_CHAT',
         activeTool: req.body.activeTool || null,
-        messages: []
+        messages: [],
       });
-      if (userId) await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
+      if (userId)
+        await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
     } else {
       // Ownership check for existing session
       if (userId) {
@@ -688,23 +790,30 @@ router.post('/:sessionId/message', optionalVerifyToken, identifyGuest, async (re
           return res.status(403).json({ error: 'Access denied' });
         }
       } else if (guestId) {
-        if (session.guestId && session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
+        if (session.guestId && session.guestId !== guestId)
+          return res.status(403).json({ error: 'Access denied' });
       }
-      
+
       // Update metadata on existing session if provided
       if (req.body.mode) session.detectedMode = req.body.mode;
       if (req.body.activeTool) session.activeTool = req.body.activeTool;
     }
 
     // Upsert message
-    const existingIndex = session.messages.findIndex(m => m.id === message.id || (m._id && m._id.toString() === message.id));
+    const existingIndex = session.messages.findIndex(
+      m => m.id === message.id || (m._id && m._id.toString() === message.id)
+    );
     if (existingIndex !== -1) {
-      session.messages[existingIndex] = { ...session.messages[existingIndex].toObject(), ...message, timestamp: message.timestamp || Date.now() };
+      session.messages[existingIndex] = {
+        ...session.messages[existingIndex].toObject(),
+        ...message,
+        timestamp: message.timestamp || Date.now(),
+      };
     } else {
       session.messages.push({ ...message, timestamp: message.timestamp || Date.now() });
     }
 
-    if (title && title !== "New Chat" && session.title === "New Chat") {
+    if (title && title !== 'New Chat' && session.title === 'New Chat') {
       session.title = title;
     }
 
@@ -719,33 +828,39 @@ router.post('/:sessionId/message', optionalVerifyToken, identifyGuest, async (re
 });
 
 // --- DELETE MESSAGE ---
-router.delete('/:sessionId/message/:messageId', optionalVerifyToken, identifyGuest, async (req, res) => {
-  try {
-    const { sessionId, messageId } = req.params;
-    const userId = req.user?.id;
-    const guestId = req.guest?.guestId;
+router.delete(
+  '/:sessionId/message/:messageId',
+  optionalVerifyToken,
+  identifyGuest,
+  async (req, res) => {
+    try {
+      const { sessionId, messageId } = req.params;
+      const userId = req.user?.id;
+      const guestId = req.guest?.guestId;
 
-    const session = await ChatSession.findOne({ sessionId });
-    if (!session) return res.status(404).json({ error: 'Session not found' });
+      const session = await ChatSession.findOne({ sessionId });
+      if (!session) return res.status(404).json({ error: 'Session not found' });
 
-    // Ownership check
-    if (userId) {
-      if (session.userId && session.userId.toString() !== userId) return res.status(403).json({ error: 'Access denied' });
-    } else if (guestId) {
-      if (session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
+      // Ownership check
+      if (userId) {
+        if (session.userId && session.userId.toString() !== userId)
+          return res.status(403).json({ error: 'Access denied' });
+      } else if (guestId) {
+        if (session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
+      }
+
+      await ChatSession.findOneAndUpdate(
+        { sessionId },
+        { $pull: { messages: { _id: messageId } } }
+      );
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Failed to delete message' });
     }
-
-    await ChatSession.findOneAndUpdate(
-      { sessionId },
-      { $pull: { messages: { _id: messageId } } }
-    );
-
-    res.json({ success: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to delete message' });
   }
-});
+);
 
 // --- RENAME SESSION ---
 router.patch('/:sessionId/title', optionalVerifyToken, identifyGuest, async (req, res) => {
@@ -762,7 +877,8 @@ router.patch('/:sessionId/title', optionalVerifyToken, identifyGuest, async (req
 
     // Ownership check
     if (userId) {
-      if (session.userId && session.userId.toString() !== userId) return res.status(403).json({ error: 'Access denied' });
+      if (session.userId && session.userId.toString() !== userId)
+        return res.status(403).json({ error: 'Access denied' });
     } else if (guestId) {
       if (session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
     }
@@ -790,7 +906,8 @@ router.delete('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res
 
     // Ownership check
     if (userId) {
-      if (session.userId && session.userId.toString() !== userId) return res.status(403).json({ error: 'Access denied' });
+      if (session.userId && session.userId.toString() !== userId)
+        return res.status(403).json({ error: 'Access denied' });
     } else if (guestId) {
       if (session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
     }
@@ -804,44 +921,50 @@ router.delete('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res
     res.status(500).json({ error: err.message });
   }
 });
- 
+
 // --- SHARE SESSION ---
 router.post('/:sessionId/share', optionalVerifyToken, identifyGuest, async (req, res) => {
   try {
     const { sessionId } = req.params;
     const userId = req.user?.id || req.user?._id;
     const guestId = req.guest?.guestId;
- 
+
     const session = await ChatSession.findOne({ sessionId });
     if (!session) return res.status(404).json({ error: 'Session not found' });
- 
+
     // Ownership check
     if (userId) {
       const currentUserId = userId.toString();
       if (session.userId && session.userId.toString() !== currentUserId) {
-        console.warn(`[SHARE] Access denied for user ${currentUserId} on session ${sessionId} owned by ${session.userId}`);
+        console.warn(
+          `[SHARE] Access denied for user ${currentUserId} on session ${sessionId} owned by ${session.userId}`
+        );
         return res.status(403).json({ error: 'Access denied' });
       }
-      
+
       // Auto-claim session if unowned
       if (!session.userId) {
-        console.log(`[SHARE] User ${currentUserId} claiming unowned session ${sessionId} during share`);
+        console.log(
+          `[SHARE] User ${currentUserId} claiming unowned session ${sessionId} during share`
+        );
         session.userId = userId;
         session.guestId = null; // Clean up guest ref
       }
     } else if (guestId) {
       if (session.guestId && session.guestId !== guestId) {
-        console.warn(`[SHARE] Access denied for guest ${guestId} on session ${sessionId} owned by guest ${session.guestId}`);
+        console.warn(
+          `[SHARE] Access denied for guest ${guestId} on session ${sessionId} owned by guest ${session.guestId}`
+        );
         return res.status(403).json({ error: 'Access denied' });
       }
     }
- 
+
     if (!session.shareId) {
       session.shareId = uuidv4();
     }
     session.isShared = true;
     await session.save();
- 
+
     res.json({ success: true, shareId: session.shareId });
   } catch (err) {
     console.error(err);
@@ -877,10 +1000,15 @@ router.post('/:sessionId/share/email', optionalVerifyToken, identifyGuest, async
     }
 
     const { sendShareLinkEmail } = await import('../services/emailService.js');
-    const senderName = req.user?.name || "A user";
-    
-    const result = await sendShareLinkEmail(targetEmail, shareLink, title || session.title, senderName);
-    
+    const senderName = req.user?.name || 'A user';
+
+    const result = await sendShareLinkEmail(
+      targetEmail,
+      shareLink,
+      title || session.title,
+      senderName
+    );
+
     if (result.success) {
       res.json({ success: true, message: 'Share link sent successfully via email' });
     } else {
@@ -892,7 +1020,6 @@ router.post('/:sessionId/share/email', optionalVerifyToken, identifyGuest, async
   }
 });
 
- 
 // --- DUPLICATE SHARED SESSION ---
 router.post('/duplicate', optionalVerifyToken, identifyGuest, async (req, res) => {
   try {
@@ -913,31 +1040,31 @@ router.post('/duplicate', optionalVerifyToken, identifyGuest, async (req, res) =
 
     // Create a new session for the current user/guest
     const newSessionId = uuidv4();
-    
+
     // Safety check for messages
     const messagesToClone = Array.isArray(sourceSession.messages) ? sourceSession.messages : [];
-    
+
     // Copy and transform messages
     const clonedMessages = messagesToClone.map(m => ({
       id: uuidv4(),
       role: m.role || 'assistant',
-      content: m.content || m.text || " ", // Ensure non-empty string for required field
+      content: m.content || m.text || ' ', // Ensure non-empty string for required field
       timestamp: Date.now(),
       mode: m.mode,
       isRealTime: m.isRealTime || false,
       sources: m.sources || [],
-      attachments: m.attachments || []
+      attachments: m.attachments || [],
     }));
 
     const newSession = new ChatSession({
       sessionId: newSessionId,
       userId: userId || null,
-      guestId: userId ? null : (guestId || uuidv4()),
+      guestId: userId ? null : guestId || uuidv4(),
       title: sourceSession.title || 'New Chat',
       projectId: sourceSession.projectId || null,
       messages: clonedMessages,
       detectedMode: sourceSession.detectedMode || 'NORMAL_CHAT',
-      lastModified: Date.now()
+      lastModified: Date.now(),
     });
 
     await newSession.save();
@@ -947,10 +1074,12 @@ router.post('/duplicate', optionalVerifyToken, identifyGuest, async (req, res) =
       await userModel.findByIdAndUpdate(userId, { $push: { chatSessions: newSession._id } });
     }
 
-    console.log(`[DUPLICATE] Success: ${shareId} -> ${newSessionId} (${clonedMessages.length} messages)`);
+    console.log(
+      `[DUPLICATE] Success: ${shareId} -> ${newSessionId} (${clonedMessages.length} messages)`
+    );
     res.json({ success: true, sessionId: newSessionId });
   } catch (err) {
-    console.error("[DUPLICATE ERROR]", err);
+    console.error('[DUPLICATE ERROR]', err);
     res.status(500).json({ error: 'Failed to duplicate chat', details: err.message });
   }
 });
@@ -971,15 +1100,12 @@ router.post('/merge-chats', verifyToken, async (req, res) => {
 
     // 1. Update sessions in DB
     const result = await ChatSession.updateMany(
-      { 
+      {
         sessionId: { $in: guestChatIds },
-        $or: [
-          { userId: { $exists: false } },
-          { userId: null }
-        ]
+        $or: [{ userId: { $exists: false } }, { userId: null }],
       },
-      { 
-        $set: { userId: userId, guestId: null } 
+      {
+        $set: { userId: userId, guestId: null },
       }
     );
 
@@ -988,18 +1114,18 @@ router.post('/merge-chats', verifyToken, async (req, res) => {
     // 2. Link sessions to user model
     const sessions = await ChatSession.find({ sessionId: { $in: guestChatIds }, userId: userId });
     const sessionObjectIds = sessions.map(s => s._id);
-    
+
     if (sessionObjectIds.length > 0) {
-      await userModel.findByIdAndUpdate(userId, { 
-        $addToSet: { chatSessions: { $each: sessionObjectIds } } 
+      await userModel.findByIdAndUpdate(userId, {
+        $addToSet: { chatSessions: { $each: sessionObjectIds } },
       });
       console.log(`[MERGE-DEBUG] Linked ${sessionObjectIds.length} sessions to user profile.`);
     }
 
-    res.json({ 
-      success: true, 
+    res.json({
+      success: true,
       mergedCount: result.modifiedCount,
-      message: `${result.modifiedCount} chats merged successfully`
+      message: `${result.modifiedCount} chats merged successfully`,
     });
   } catch (err) {
     console.error('[MERGE-ERROR]', err);
@@ -1012,20 +1138,20 @@ router.get('/share/:shareId', async (req, res) => {
   try {
     const { shareId } = req.params;
     console.log(`[SHARE] Accessing shared chat: ${shareId}`);
- 
+
     const session = await ChatSession.findOne({ shareId });
     if (!session || !session.isShared) {
       return res.status(404).json({ error: 'Shared chat not found' });
     }
- 
+
     // Return only necessary fields for public view
     const publicSession = {
       title: session.title,
       messages: session.messages,
       lastModified: session.lastModified,
-      detectedMode: session.detectedMode
+      detectedMode: session.detectedMode,
     };
- 
+
     res.json(publicSession);
   } catch (err) {
     console.error(err);

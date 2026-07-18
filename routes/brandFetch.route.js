@@ -11,6 +11,12 @@ const upload = multer({ storage: multer.memoryStorage() });
 router.post('/fetch', verifyToken, creditMiddleware, fetchBrandAssets);
 
 // NEW Stage 4: THE REAL MAGIC — Instant asset-to-DNA synthesis for auto-fill
-router.post('/quick-analysis', verifyToken, creditMiddleware, upload.array('files', 5), quickAnalysis);
+router.post(
+  '/quick-analysis',
+  verifyToken,
+  creditMiddleware,
+  upload.array('files', 5),
+  quickAnalysis
+);
 
 export default router;

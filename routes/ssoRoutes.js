@@ -25,7 +25,9 @@ const router = express.Router();
 const getSsoSecret = () => {
   const secret = process.env.SSO_SECRET || process.env.JWT_SECRET;
   if (!secret) {
-    console.error('[SSO] ERROR: Neither SSO_SECRET nor JWT_SECRET environment variables are defined!');
+    console.error(
+      '[SSO] ERROR: Neither SSO_SECRET nor JWT_SECRET environment variables are defined!'
+    );
     throw new Error('SSO secret configuration is missing');
   }
   return secret;
@@ -102,7 +104,9 @@ router.post('/handoff', async (req, res) => {
     });
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
-      return res.status(401).json({ error: 'SSO token has expired. Please click the toggle again.' });
+      return res
+        .status(401)
+        .json({ error: 'SSO token has expired. Please click the toggle again.' });
     }
     console.warn(`[SSO] Invalid handoff token from "${from}": ${err.message}`);
     return res.status(401).json({ error: 'Invalid SSO token', details: err.message });
@@ -127,7 +131,9 @@ router.post('/handoff', async (req, res) => {
         password: hashedPassword,
         isVerified: true,
       });
-      welcomeEmail(user.name, user.email).catch(err => console.error("SSO welcome email error:", err));
+      welcomeEmail(user.name, user.email).catch(err =>
+        console.error('SSO welcome email error:', err)
+      );
     } else {
       user.lastLogin = new Date();
       await user.save();

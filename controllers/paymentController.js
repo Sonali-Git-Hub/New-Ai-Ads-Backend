@@ -2,35 +2,37 @@ import Subscription from '../models/Subscription.js';
 import Plan from '../models/Plan.js';
 
 export const getPaymentHistory = async (req, res) => {
-    try {
-        const userId = req.user.id || req.user._id;
-        
-        // Find subscriptions for this user and populate the plan details
-        const subscriptions = await Subscription.find({ userId })
-            .populate('planId')
-            .sort({ createdAt: -1 });
+  try {
+    const userId = req.user.id || req.user._id;
 
-        // Map subscriptions to a transaction format expected by the frontend
-        const transactions = subscriptions.map(sub => ({
-            id: sub._id,
-            paymentId: sub.paymentId,
-            planName: sub.planId?.planName || 'Unknown Plan',
-            amount: sub.billingCycle === 'yearly' ? sub.planId?.priceYearly : sub.planId?.priceMonthly,
-            status: sub.subscriptionStatus === 'active' ? 'success' : sub.subscriptionStatus,
-            date: sub.createdAt,
-            billingCycle: sub.billingCycle
-        })).filter(tx => tx.amount > 0); // Only return transactions with an actual amount
+    // Find subscriptions for this user and populate the plan details
+    const subscriptions = await Subscription.find({ userId })
+      .populate('planId')
+      .sort({ createdAt: -1 });
 
-        res.status(200).json(transactions);
-    } catch (error) {
-        console.error("Error fetching payment history:", error);
-        res.status(500).json({ error: "Internal Server Error" });
-    }
+    // Map subscriptions to a transaction format expected by the frontend
+    const transactions = subscriptions
+      .map(sub => ({
+        id: sub._id,
+        paymentId: sub.paymentId,
+        planName: sub.planId?.planName || 'Unknown Plan',
+        amount: sub.billingCycle === 'yearly' ? sub.planId?.priceYearly : sub.planId?.priceMonthly,
+        status: sub.subscriptionStatus === 'active' ? 'success' : sub.subscriptionStatus,
+        date: sub.createdAt,
+        billingCycle: sub.billingCycle,
+      }))
+      .filter(tx => tx.amount > 0); // Only return transactions with an actual amount
+
+    res.status(200).json(transactions);
+  } catch (error) {
+    console.error('Error fetching payment history:', error);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
 };
 
 export const createOrder = async (req, res) => {
-    // Placeholder as this might be handled by subscriptionController
-    res.status(501).json({ error: "Not Implemented - Use subscription API" });
+  // Placeholder as this might be handled by subscriptionController
+  res.status(501).json({ error: 'Not Implemented - Use subscription API' });
 };
 
 import { getBrowserInstance } from '../services/puppeteerPool.js';
@@ -38,41 +40,44 @@ import Invoice from '../models/Invoice.js';
 import User from '../models/User.js';
 
 export const verifyPayment = async (req, res) => {
-    res.status(501).json({ error: "Not Implemented - Use subscription API" });
+  res.status(501).json({ error: 'Not Implemented - Use subscription API' });
 };
 
 export const downloadInvoicePdf = async (req, res) => {
-    try {
-        const { subscriptionId } = req.params;
-        const userId = req.user.id || req.user._id;
+  try {
+    const { subscriptionId } = req.params;
+    const userId = req.user.id || req.user._id;
 
-        // Fetch the invoice
-        const invoice = await Invoice.findOne({ subscriptionId }).populate('subscriptionId').populate('userId');
-        if (!invoice) {
-            return res.status(404).json({ error: 'Invoice not found for this subscription.' });
-        }
+    // Fetch the invoice
+    const invoice = await Invoice.findOne({ subscriptionId })
+      .populate('subscriptionId')
+      .populate('userId');
+    if (!invoice) {
+      return res.status(404).json({ error: 'Invoice not found for this subscription.' });
+    }
 
-        // Verify ownership (only the user who purchased it or an admin can download it)
-        if (invoice.userId._id.toString() !== userId.toString() && req.user.role !== 'admin') {
-            return res.status(403).json({ error: 'Unauthorized to access this invoice.' });
-        }
+    // Verify ownership (only the user who purchased it or an admin can download it)
+    if (invoice.userId._id.toString() !== userId.toString() && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Unauthorized to access this invoice.' });
+    }
 
-        const sub = invoice.subscriptionId;
-        const plan = await Plan.findById(sub.planId);
-        if (!plan) return res.status(404).json({ error: 'Plan details not found.' });
+    const sub = invoice.subscriptionId;
+    const plan = await Plan.findById(sub.planId);
+    if (!plan) return res.status(404).json({ error: 'Plan details not found.' });
 
-        const taxDetailsHtml = invoice.igst > 0 
-            ? `<div class="row"><div>IGST (18%):</div><div>₹${invoice.igst.toFixed(2)}</div></div>`
-            : `<div class="row"><div>CGST (9%):</div><div>₹${invoice.cgst.toFixed(2)}</div></div>
+    const taxDetailsHtml =
+      invoice.igst > 0
+        ? `<div class="row"><div>IGST (18%):</div><div>₹${invoice.igst.toFixed(2)}</div></div>`
+        : `<div class="row"><div>CGST (9%):</div><div>₹${invoice.cgst.toFixed(2)}</div></div>
                <div class="row"><div>SGST (9%):</div><div>₹${invoice.sgst.toFixed(2)}</div></div>`;
 
-        const addressHtml = `
+    const addressHtml = `
             <div>${invoice.billingDetails.addressLine1 || ''}</div>
             <div>${invoice.billingDetails.city || ''}, ${invoice.billingDetails.state || ''} - ${invoice.billingDetails.postalCode || ''}</div>
             <div>${invoice.billingDetails.country || 'IN'}</div>
         `;
 
-        const htmlContent = `
+    const htmlContent = `
         <!DOCTYPE html>
         <html>
         <head>
@@ -235,30 +240,32 @@ export const downloadInvoicePdf = async (req, res) => {
         </html>
         `;
 
-        // Retrieve shared Puppeteer browser
-        const browser = await getBrowserInstance({ 
-            headless: 'new', 
-            args: ['--no-sandbox', '--disable-setuid-sandbox'] 
-        });
-        const page = await browser.newPage();
-        let pdfBuffer;
-        try {
-            await page.setContent(htmlContent);
-            pdfBuffer = await page.pdf({ 
-                format: 'A4', 
-                printBackground: true 
-            });
-        } finally {
-            await page.close();
-        }
-
-        // Send PDF response
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="invoice-${invoice.invoiceNumber}.pdf"`);
-        res.status(200).send(pdfBuffer);
-
-    } catch (error) {
-        console.error('[INVOICE DOWNLOAD ERROR]', error);
-        res.status(500).json({ error: 'Failed to generate PDF invoice.', details: error.message });
+    // Retrieve shared Puppeteer browser
+    const browser = await getBrowserInstance({
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    });
+    const page = await browser.newPage();
+    let pdfBuffer;
+    try {
+      await page.setContent(htmlContent);
+      pdfBuffer = await page.pdf({
+        format: 'A4',
+        printBackground: true,
+      });
+    } finally {
+      await page.close();
     }
+
+    // Send PDF response
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="invoice-${invoice.invoiceNumber}.pdf"`
+    );
+    res.status(200).send(pdfBuffer);
+  } catch (error) {
+    console.error('[INVOICE DOWNLOAD ERROR]', error);
+    res.status(500).json({ error: 'Failed to generate PDF invoice.', details: error.message });
+  }
 };

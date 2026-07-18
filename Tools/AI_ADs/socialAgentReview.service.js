@@ -23,7 +23,7 @@ export const reviewService = {
       actionType: 'send_for_review',
       actionNote: note,
       previousStatus: prevStatus,
-      newStatus: 'in_review'
+      newStatus: 'in_review',
     });
     await action.save();
 
@@ -49,7 +49,7 @@ export const reviewService = {
       actionType: 'approve',
       actionNote: note,
       previousStatus: prevStatus,
-      newStatus: 'approved'
+      newStatus: 'approved',
     });
     await action.save();
 
@@ -77,7 +77,7 @@ export const reviewService = {
       actionType: 'reject',
       actionNote: note,
       previousStatus: prevStatus,
-      newStatus: 'rejected'
+      newStatus: 'rejected',
     });
     await action.save();
 
@@ -92,7 +92,7 @@ export const reviewService = {
       postId,
       workspaceId,
       userId,
-      message
+      message,
     });
     await comment.save();
 
@@ -102,7 +102,7 @@ export const reviewService = {
       workspaceId,
       actionBy: userId,
       actionType: 'comment',
-      actionNote: message.substring(0, 50) + '...'
+      actionNote: message.substring(0, 50) + '...',
     }).save();
 
     return comment;
@@ -114,7 +114,7 @@ export const reviewService = {
   schedulePost: async (postId, workspaceId, platform, scheduledFor, timezone) => {
     const post = await GeneratedPost.findById(postId);
     if (!post || post.status !== 'approved') {
-        throw new Error('Only approved posts can be scheduled');
+      throw new Error('Only approved posts can be scheduled');
     }
 
     const prevStatus = post.status;
@@ -126,7 +126,7 @@ export const reviewService = {
       workspaceId,
       platform,
       scheduledFor,
-      timezone
+      timezone,
     });
     await scheduleItem.save();
 
@@ -136,7 +136,7 @@ export const reviewService = {
       actionType: 'schedule',
       actionNote: `Scheduled for ${scheduledFor} (${platform})`,
       previousStatus: prevStatus,
-      newStatus: 'scheduled'
+      newStatus: 'scheduled',
     }).save();
 
     return scheduleItem;
@@ -145,11 +145,15 @@ export const reviewService = {
   /**
    * Get complete audit history
    */
-  getPostHistory: async (postId) => {
-    const actions = await ApprovalAction.find({ postId }).sort({ createdAt: -1 }).populate('actionBy', 'name');
-    const comments = await PostComment.find({ postId }).sort({ createdAt: -1 }).populate('userId', 'name');
+  getPostHistory: async postId => {
+    const actions = await ApprovalAction.find({ postId })
+      .sort({ createdAt: -1 })
+      .populate('actionBy', 'name');
+    const comments = await PostComment.find({ postId })
+      .sort({ createdAt: -1 })
+      .populate('userId', 'name');
     return { actions, comments };
-  }
+  },
 };
 
 /**
@@ -164,10 +168,10 @@ async function updateAgentMemory(workspaceId, post) {
     profile.preferredTone = profile.toneOfVoice; // Store for now to confirm "working" style
     profile.preferredHookStyle = post.hook?.length > 40 ? 'Long form' : 'Punchy';
     profile.preferredCtaStyle = post.cta || profile.ctaStyle;
-    
+
     // Future: Analyze post context for deeper memory
     await profile.save();
   } catch (err) {
-    console.error("Memory Update Error:", err);
+    console.error('Memory Update Error:', err);
   }
 }

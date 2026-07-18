@@ -383,7 +383,6 @@ export const Welcome_Email_Template = `
 </html>
 `;
 
-
 export const Reset_Password_OTP_Template = `
 <!DOCTYPE html>
 <html lang="en">
@@ -600,28 +599,27 @@ export const Password_Change_Success_Template = `
 </html>
 `;
 
-
 // Helper function to replace placeholders in templates
 export const renderEmailTemplate = (template, data) => {
-    let rendered = template;
+  let rendered = template;
 
-    // Replace all placeholders with actual data
-    Object.keys(data).forEach(key => {
-        const placeholder = new RegExp(`{${key}}`, 'g');
-        rendered = rendered.replace(placeholder, data[key] || '');
-    });
+  // Replace all placeholders with actual data
+  Object.keys(data).forEach(key => {
+    const placeholder = new RegExp(`{${key}}`, 'g');
+    rendered = rendered.replace(placeholder, data[key] || '');
+  });
 
-    return rendered;
+  return rendered;
 };
 
 // Helper function to create plain text version (Important for spam prevention!)
-export const stripHTMLToText = (html) => {
-    return html
-        .replace(/<style[^>]*>.*?<\/style>/gi, '')
-        .replace(/<script[^>]*>.*?<\/script>/gi, '')
-        .replace(/<[^>]+>/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
+export const stripHTMLToText = html => {
+  return html
+    .replace(/<style[^>]*>.*?<\/style>/gi, '')
+    .replace(/<script[^>]*>.*?<\/script>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 };
 
 // Usage Examples:
