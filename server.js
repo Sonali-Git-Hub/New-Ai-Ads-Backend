@@ -1,18 +1,18 @@
-import express, { urlencoded } from "express";
+import express, { urlencoded } from 'express';
 import dns from 'dns';
 try {
-    dns.setServers(['8.8.8.8', '1.1.1.1']);
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
 } catch (e) {}
 import 'dotenv/config';
-import connectDB from "./config/db.js";
-import chatRoutes from "./routes/chatRoutes.js";
-import dashboardRoutes from "./routes/dashboardRoutes.js";
-import agentRoutes from "./routes/agentRoutes.js";
-import authRoutes from "./routes/authRoutes.js";
-import ssoRoutes from "./routes/ssoRoutes.js";
-import cookieParser from "cookie-parser";
-import emailVerification from "./routes/emailVerification.js"
-import userRoute from './routes/user.js'
+import connectDB from './config/db.js';
+import chatRoutes from './routes/chatRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
+import agentRoutes from './routes/agentRoutes.js';
+import authRoutes from './routes/authRoutes.js';
+import ssoRoutes from './routes/ssoRoutes.js';
+import cookieParser from 'cookie-parser';
+import emailVerification from './routes/emailVerification.js';
+import userRoute from './routes/user.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -27,19 +27,31 @@ const originalLog = console.log;
 const originalError = console.error;
 const originalWarn = console.warn;
 
-console.log = function(...args) {
+console.log = function (...args) {
   originalLog.apply(console, args);
-  try { logFile.write(`[LOG] ${new Date().toISOString()}: ${args.map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ')}\n`); } catch(e) {}
+  try {
+    logFile.write(
+      `[LOG] ${new Date().toISOString()}: ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : a)).join(' ')}\n`
+    );
+  } catch (e) {}
 };
 
-console.error = function(...args) {
+console.error = function (...args) {
   originalError.apply(console, args);
-  try { logFile.write(`[ERROR] ${new Date().toISOString()}: ${args.map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ')}\n`); } catch(e) {}
+  try {
+    logFile.write(
+      `[ERROR] ${new Date().toISOString()}: ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : a)).join(' ')}\n`
+    );
+  } catch (e) {}
 };
 
-console.warn = function(...args) {
+console.warn = function (...args) {
   originalWarn.apply(console, args);
-  try { logFile.write(`[WARN] ${new Date().toISOString()}: ${args.map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ')}\n`); } catch(e) {}
+  try {
+    logFile.write(
+      `[WARN] ${new Date().toISOString()}: ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : a)).join(' ')}\n`
+    );
+  } catch (e) {}
 };
 
 import chatRoute from './routes/chat.routes.js';
@@ -47,7 +59,7 @@ import knowledgeRoute from './routes/knowledge.routes.js';
 // import aibaseRoutes from './routes/aibaseRoutes.js'; // Removed
 // import * as aibaseService from './services/aibaseService.js'; // Removed
 
-import notificationRoutes from "./routes/notificationRoutes.js";
+import notificationRoutes from './routes/notificationRoutes.js';
 import supportRoutes from './routes/supportRoutes.js';
 import personalTaskRoutes from './routes/personalTaskRoutes.js';
 import feedbackRoutes from './routes/feedbackRoutes.js';
@@ -90,59 +102,73 @@ import { creditMiddleware } from './middleware/creditSystem.js';
 const app = express();
 const PORT = process.env.PORT || 8080;
 
-
-
 // Connect to Database
-connectDB().then(async () => {
-  console.log("Database connection attempt finished, initializing services...");
-  try {
-    const { initializeConfigs } = await import('./services/configService.js');
-    await initializeConfigs();
+connectDB()
+  .then(async () => {
+    console.log('Database connection attempt finished, initializing services...');
+    try {
+      const { initializeConfigs } = await import('./services/configService.js');
+      await initializeConfigs();
 
-    const { initializeFromDB } = await import('./services/ai.service.js');
-    await initializeFromDB();
-    console.log("✅ AI Services (Embeddings & Vector Store) pre-initialized.");
+      const { initializeFromDB } = await import('./services/ai.service.js');
+      await initializeFromDB();
+      console.log('✅ AI Services (Embeddings & Vector Store) pre-initialized.');
 
-    // Initialize Automatic Knowledge Update System (Crawler Scheduler)
-    const { initScheduler } = await import('./services/scheduler.service.js');
-    initScheduler();
+      // Initialize Automatic Knowledge Update System (Crawler Scheduler)
+      const { initScheduler } = await import('./services/scheduler.service.js');
+      initScheduler();
 
-    // Initialize Multi Schedule Reminder System
-    const { initReminderScheduler } = await import('./services/reminderScheduler.js');
-    initReminderScheduler();
+      // Initialize Multi Schedule Reminder System
+      const { initReminderScheduler } = await import('./services/reminderScheduler.js');
+      initReminderScheduler();
 
-    // Initialize Plan Expiry Notification System
-    startPlanExpiryService();
-
-
-  } catch (err) {
-    console.error("❌ Failed to pre-initialize AI services:", err.message);
-  }
-}).catch(error => {
-  console.error("Database connection failed during startup:", error);
-});
-
+      // Initialize Plan Expiry Notification System
+      startPlanExpiryService();
+    } catch (err) {
+      console.error('❌ Failed to pre-initialize AI services:', err.message);
+    }
+  })
+  .catch(error => {
+    console.error('Database connection failed during startup:', error);
+  });
 
 // Middleware
 
-// Permissive CORS Middleware
+// Strict CORS Middleware — allowlist only, no origin reflection
+// Allowed origins are configured via ALLOWED_ORIGINS env var (comma-separated).
+// SECURITY: Reflecting any incoming origin header is a critical CORS misconfiguration
+// that allows any website to make credentialed requests to the API.
+const CORS_ALLOWED_ORIGINS = (
+  process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://localhost:3000'
+)
+  .split(',')
+  .map(o => o.trim())
+  .filter(Boolean);
+
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin) {
+
+  // Only set Access-Control-Allow-Origin if the incoming origin is on the allowlist
+  if (origin && CORS_ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin'); // Required when origin varies per request
   }
+  // Note: do NOT set Access-Control-Allow-Origin for unknown origins
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, content-type, Authorization, authorization, Accept, accept, X-Requested-With, x-requested-with, x-device-fingerprint, Origin, origin');
-  
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, Accept, X-Requested-With, x-device-fingerprint, Origin'
+  );
+
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
   next();
 });
-app.use(cookieParser())
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+app.use(cookieParser());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 // app.use(fileUpload()); // Removed to avoid conflict with Multer (New AIBASE)
 
 // Middleware to ensure UTF-8 charset for all JSON API responses
@@ -155,17 +181,13 @@ app.use((req, res, next) => {
   next();
 });
 
-
 // Serve static frontend files from 'public' directory
 app.use(express.static(path.join(__dirname, 'public')));
 
-
-
-
 // API Health Check (moved from root)
-app.get("/api/health", (req, res) => {
-  res.send("All working")
-})
+app.get('/api/health', (req, res) => {
+  res.send('All working');
+});
 // Global Debug middleware
 app.use((req, res, next) => {
   const start = Date.now();
@@ -183,7 +205,7 @@ app.use('/api/auth/verify-email', emailVerification);
 app.use('/api/auth', authRoutes);
 app.use('/api/auth/sso', ssoRoutes);
 app.use('/api/user', userRoute);
-app.use('/api/user', dataRoutes);  // GDPR data deletion & export
+app.use('/api/user', dataRoutes); // GDPR data deletion & export
 app.use('/api/legal', legalRoutes);
 app.use('/api/legal-toolkit', verifyToken, creditMiddleware, legalToolkitRoutes);
 
@@ -226,8 +248,6 @@ app.use('/api/chats', chatsRoutes);
 app.use('/api/messages', messagesRoutes);
 app.use('/api/users', userRoute); // Aliased users routes to same user controller
 
-
-
 // Admin Panel (Admin only)
 app.use('/api/admin', adminRoutes);
 app.use('/api/incidents', incidentRoutes);
@@ -240,7 +260,6 @@ app.use('/api/cases', projectRoutes);
 
 // Broad Fallbacks (should be last and as specific as possible)
 app.use('/api/public', chatRoutes); // Allow /api/public/share/...
-
 
 // AIBASE (V3) - With Credit System
 app.use('/api/aibase/chat', verifyToken, creditMiddleware, chatRoute);
@@ -260,18 +279,18 @@ app.use((req, res, next) => {
 app.use((req, res) => {
   console.warn(`[404 NOT MATCHED] ${req.method} ${req.originalUrl}`);
   res.status(404).json({
-    error: "Route not found",
+    error: 'Route not found',
     method: req.method,
-    path: req.originalUrl
+    path: req.originalUrl,
   });
 });
 
 // Global Error Handler
 app.use(async (err, req, res, next) => {
-  console.error("[SERVER ERROR]", err.stack);
+  console.error('[SERVER ERROR]', err.stack);
   try {
     const { reportError } = await import('./services/incidentService.js');
-    
+
     // Parse environment details from request header or user agent if available
     const ua = req.headers['user-agent'] || '';
     let browser = 'Unknown';
@@ -305,7 +324,7 @@ app.use(async (err, req, res, next) => {
       os,
       device,
       payload: req.body,
-      logs: [`Global error handler captured: ${err.message || 'Unknown Server Error'}`]
+      logs: [`Global error handler captured: ${err.message || 'Unknown Server Error'}`],
     });
   } catch (captureError) {
     console.error('[Incident Capture Failed]', captureError);
@@ -318,10 +337,10 @@ try {
   const invoicesDir = path.join(__dirname, 'public', 'invoices');
   if (!fs.existsSync(invoicesDir)) {
     fs.mkdirSync(invoicesDir, { recursive: true });
-    console.log("✅ Created public/invoices directory for PDF storage.");
+    console.log('✅ Created public/invoices directory for PDF storage.');
   }
 } catch (e) {
-  console.error("❌ Failed to create public/invoices directory:", e.message);
+  console.error('❌ Failed to create public/invoices directory:', e.message);
 }
 
 // Start listening
@@ -334,29 +353,29 @@ const io = initSocket(server);
 
 const activeRealtimeSubscriptions = new Map(); // socket.id -> { symbol, intervalId }
 
-io.on('connection', (socket) => {
+io.on('connection', socket => {
   // Existing Market Data Logic (Kept for compatibility)
   socket.on('subscribe_realtime', async ({ symbol }) => {
     console.log(`[Socket] ${socket.id} subscribed to realtime: ${symbol}`);
-    
+
     if (activeRealtimeSubscriptions.has(socket.id)) {
-        clearInterval(activeRealtimeSubscriptions.get(socket.id).intervalId);
+      clearInterval(activeRealtimeSubscriptions.get(socket.id).intervalId);
     }
 
     try {
-        const initialData = await stockService.getQuote(symbol);
-        socket.emit('realtime_update', { quote: initialData });
+      const initialData = await stockService.getQuote(symbol);
+      socket.emit('realtime_update', { quote: initialData });
     } catch (err) {}
 
     const intervalId = setInterval(async () => {
-        try {
-            const data = await stockService.getQuote(symbol);
-            if (data) {
-                socket.emit('realtime_update', { quote: data });
-            }
-        } catch (error) {
-            console.error(`[Socket] Live fetch error for ${symbol}:`, error.message);
+      try {
+        const data = await stockService.getQuote(symbol);
+        if (data) {
+          socket.emit('realtime_update', { quote: data });
         }
+      } catch (error) {
+        console.error(`[Socket] Live fetch error for ${symbol}:`, error.message);
+      }
     }, 2000);
 
     activeRealtimeSubscriptions.set(socket.id, { symbol, intervalId });
@@ -365,92 +384,101 @@ io.on('connection', (socket) => {
   socket.on('request_historical', async ({ symbol, token }) => {
     console.log(`[Socket] ${socket.id} requested historical data for: ${symbol}`);
     try {
-        if (!symbol) {
-            return socket.emit('historical_data_response', { error: 'Symbol is required' });
+      if (!symbol) {
+        return socket.emit('historical_data_response', { error: 'Symbol is required' });
+      }
+
+      let userId = null;
+      let isAdmin = false;
+
+      if (token) {
+        try {
+          const jwt = (await import('jsonwebtoken')).default;
+          const decoded = jwt.verify(token, process.env.JWT_SECRET);
+          userId = decoded.id;
+
+          const User = (await import('./models/User.js')).default;
+          const userRec = await User.findById(userId);
+          if (
+            userRec &&
+            (userRec.role === 'admin' ||
+              (userRec.email && userRec.email.toLowerCase() === 'admin@uwo24.com'))
+          ) {
+            isAdmin = true;
+          }
+        } catch (err) {
+          console.error(`[Socket request_historical] Token verification failed:`, err.message);
         }
+      }
 
-        let userId = null;
-        let isAdmin = false;
-
-        if (token) {
-            try {
-                const jwt = (await import('jsonwebtoken')).default;
-                const decoded = jwt.verify(token, process.env.JWT_SECRET);
-                userId = decoded.id;
-
-                const User = (await import('./models/User.js')).default;
-                const userRec = await User.findById(userId);
-                if (userRec && (userRec.role === 'admin' || (userRec.email && userRec.email.toLowerCase() === 'admin@uwo24.com'))) {
-                    isAdmin = true;
-                }
-            } catch (err) {
-                console.error(`[Socket request_historical] Token verification failed:`, err.message);
-            }
-        }
-
-        if (!userId) {
-            return socket.emit('historical_data_response', { error: 'Unauthorized access: Invalid or missing token' });
-        }
-
-        const uppercaseSymbol = symbol.toUpperCase().trim();
-        const tabName = 'historical';
-
-        // 1. Check if already unlocked in DB
-        const UnlockedStockTab = (await import('./models/UnlockedStockTab.js')).default;
-        const existingUnlock = await UnlockedStockTab.findOne({
-            userId,
-            symbol: uppercaseSymbol,
-            tab: tabName
+      if (!userId) {
+        return socket.emit('historical_data_response', {
+          error: 'Unauthorized access: Invalid or missing token',
         });
+      }
 
-        if (existingUnlock || isAdmin) {
-            console.log(`[Socket] Tab '${tabName}' already unlocked for stock ${uppercaseSymbol} (User: ${userId}). Bypassing deduction.`);
-            const historical = await stockService.getHistorical(symbol);
-            return socket.emit('historical_data_response', { historical });
-        }
+      const uppercaseSymbol = symbol.toUpperCase().trim();
+      const tabName = 'historical';
 
-        // 2. Check user's plan quota
-        const { checkQuota } = await import('./services/subscriptionService.js');
-        const quotaCheck = await checkQuota(userId, 'cashflow');
-        if (!quotaCheck.allowed) {
-            return socket.emit('historical_data_response', {
-                error: quotaCheck.reason,
-                code: quotaCheck.code || 'PLAN_RESTRICTED',
-                planKey: quotaCheck.planKey
-            });
-        }
+      // 1. Check if already unlocked in DB
+      const UnlockedStockTab = (await import('./models/UnlockedStockTab.js')).default;
+      const existingUnlock = await UnlockedStockTab.findOne({
+        userId,
+        symbol: uppercaseSymbol,
+        tab: tabName,
+      });
 
-        // 3. Fetch data first
-        const historical = await stockService.getHistorical(symbol);
-
-        // 4. Save unlock record
-        await UnlockedStockTab.findOneAndUpdate(
-            { userId, symbol: uppercaseSymbol, tab: tabName },
-            { createdAt: new Date() },
-            { upsert: true, new: true }
+      if (existingUnlock || isAdmin) {
+        console.log(
+          `[Socket] Tab '${tabName}' already unlocked for stock ${uppercaseSymbol} (User: ${userId}). Bypassing deduction.`
         );
+        const historical = await stockService.getHistorical(symbol);
+        return socket.emit('historical_data_response', { historical });
+      }
 
-        console.log(`[Socket] Marked tab '${tabName}' unlocked for stock ${uppercaseSymbol} under quota verification (User: ${userId})`);
-        socket.emit('historical_data_response', { historical });
+      // 2. Check user's plan quota
+      const { checkQuota } = await import('./services/subscriptionService.js');
+      const quotaCheck = await checkQuota(userId, 'cashflow');
+      if (!quotaCheck.allowed) {
+        return socket.emit('historical_data_response', {
+          error: quotaCheck.reason,
+          code: quotaCheck.code || 'PLAN_RESTRICTED',
+          planKey: quotaCheck.planKey,
+        });
+      }
+
+      // 3. Fetch data first
+      const historical = await stockService.getHistorical(symbol);
+
+      // 4. Save unlock record
+      await UnlockedStockTab.findOneAndUpdate(
+        { userId, symbol: uppercaseSymbol, tab: tabName },
+        { createdAt: new Date() },
+        { upsert: true, new: true }
+      );
+
+      console.log(
+        `[Socket] Marked tab '${tabName}' unlocked for stock ${uppercaseSymbol} under quota verification (User: ${userId})`
+      );
+      socket.emit('historical_data_response', { historical });
     } catch (error) {
-        console.error(`[Socket] request_historical error:`, error.message);
-        socket.emit('historical_data_response', { error: error.message || 'Failed to fetch historical data' });
+      console.error(`[Socket] request_historical error:`, error.message);
+      socket.emit('historical_data_response', {
+        error: error.message || 'Failed to fetch historical data',
+      });
     }
   });
 
   socket.on('disconnect', () => {
     if (activeRealtimeSubscriptions.has(socket.id)) {
-        clearInterval(activeRealtimeSubscriptions.get(socket.id).intervalId);
-        activeRealtimeSubscriptions.delete(socket.id);
+      clearInterval(activeRealtimeSubscriptions.get(socket.id).intervalId);
+      activeRealtimeSubscriptions.delete(socket.id);
     }
   });
 });
 
-
 server.timeout = 900000; // 15 mins
 
-
 // Keep process alive for local development
-setInterval(() => { }, 1000 * 60 * 60); // Keep alive process
+setInterval(() => {}, 1000 * 60 * 60); // Keep alive process
 // trigger restart: static assets copied
-
