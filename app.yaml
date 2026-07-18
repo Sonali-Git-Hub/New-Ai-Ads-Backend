@@ -25,8 +25,3 @@ env_variables:
   VIDEO_SERVICE_ACCOUNT: 'video-signer@ai-mall-484810.iam.gserviceaccount.com'
 
 
-  # NOTE: All sensitive keys (OPENAI_API_KEY, CLOUDINARY_API_SECRET, JWT_SECRET,
-  # MONGODB_ATLAS_URI, RAZORPAY_KEY_SECRET, RESEND_API_KEY, GOOGLE_CLIENT_ID etc.)
-  # must be set directly in App Engine Console:
-  # GCP Console → App Engine → Versions → [your version] → Edit → Environment Variables
-  # OR use: gcloud app deploy --set-env-vars KEY=VALUE

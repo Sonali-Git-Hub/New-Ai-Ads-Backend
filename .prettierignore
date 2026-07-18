@@ -1,0 +1,8 @@
+/node_modules
+/logs
+/temp
+*.log
+*.txt
+package-lock.json
+auth_debug.log
+server_output.log
