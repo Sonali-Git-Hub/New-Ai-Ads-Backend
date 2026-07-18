@@ -105,11 +105,11 @@ export const preprocessTextForTTS = (text, langCode = 'en-US') => {
     if (!l) return '';
 
     // Strip bullet points at start of line (e.g. *, -, +, •, ▪, ◦, ✦, ✓)
-    l = l.replace(/^[\-\*\+•▪◦✦✓]\s+/, '');
+    l = l.replace(/^[\-\*\+•▪◦✦✓](?!\d)\s*/, '');
 
-    // Strip list numbers at start of line (e.g., "1. ", "2) ", "10. ")
+    // Strip list numbers at start of line (e.g., "1.Open", "2)Check", "10. ")
     // This avoids reading "one dot" or "two close parenthesis"
-    l = l.replace(/^\d+[\.\)]\s+/, '');
+    l = l.replace(/^\d{1,3}[\.\)]\s*/, '');
 
     // If the line has content but doesn't end with a sentence-ending punctuation,
     // add a period to introduce a natural breath/pause when spoken.
