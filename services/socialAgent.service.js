@@ -16,7 +16,8 @@ const storage = new Storage({
   projectId: process.env.GCP_PROJECT_ID,
 });
 
-const bucketName = process.env.GCS_social_media || process.env.GCS_VIDEO_BUCKET || 'aisageneratedvideo'; 
+const bucketName =
+  process.env.GCS_social_media || process.env.GCS_VIDEO_BUCKET || 'aisageneratedvideo';
 const bucket = storage.bucket(bucketName);
 
 /**
@@ -31,7 +32,7 @@ export const uploadToGCS = async (file, folder = 'social-agent') => {
   });
 
   return new Promise((resolve, reject) => {
-    blobStream.on('error', (err) => reject(err));
+    blobStream.on('error', err => reject(err));
     blobStream.on('finish', async () => {
       const publicUrl = `https://storage.googleapis.com/${bucket.name}/${blob.name}`;
       resolve({ url: publicUrl, name: blob.name });
@@ -43,7 +44,12 @@ export const uploadToGCS = async (file, folder = 'social-agent') => {
 /**
  * Upload buffer to GCS
  */
-export const uploadBufferToGCS = async (buffer, originalname, mimetype, folder = 'social-agent') => {
+export const uploadBufferToGCS = async (
+  buffer,
+  originalname,
+  mimetype,
+  folder = 'social-agent'
+) => {
   const fileName = `${folder}/${uuidv4()}-${originalname}`;
   const blob = bucket.file(fileName);
   const blobStream = blob.createWriteStream({
@@ -52,7 +58,7 @@ export const uploadBufferToGCS = async (buffer, originalname, mimetype, folder =
   });
 
   return new Promise((resolve, reject) => {
-    blobStream.on('error', (err) => reject(err));
+    blobStream.on('error', err => reject(err));
     blobStream.on('finish', async () => {
       const publicUrl = `https://storage.googleapis.com/${bucket.name}/${blob.name}`;
       resolve({ url: publicUrl, name: blob.name });
@@ -64,7 +70,7 @@ export const uploadBufferToGCS = async (buffer, originalname, mimetype, folder =
 /**
  * Generate Excel Buffer from Calendar Entries
  */
-export const generateCalendarExcel = async (entries) => {
+export const generateCalendarExcel = async entries => {
   if (!entries || entries.length === 0) return null;
 
   // Flatten for Excel
@@ -82,23 +88,23 @@ export const generateCalendarExcel = async (entries) => {
     const formattedDate = dateVal ? new Date(dateVal).toLocaleDateString() : 'TBD';
 
     return {
-      "Date": formattedDate,
-      "Phase": item.phase || '',
-      "Platform": item.platform || '',
-      "Format": item.post_type || item.postType || item.format || 'Post',
-      "Post Type": item.contentType || 'Post',
-      "Heading / Hook": item.hook || item.heading_hook || '',
-      "Sub-Heading": item.sub_heading || item.subHeading || '',
-      "SHORT CAPTION": item.short_caption || item.captionShort || '',
-      "LONG CAPTION": item.long_caption || item.captionLong || '',
-      "HASHTAGS": hashtagsText,
-      "Slide / Reel Breakdown": item.breakdown || ''
+      Date: formattedDate,
+      Phase: item.phase || '',
+      Platform: item.platform || '',
+      Format: item.post_type || item.postType || item.format || 'Post',
+      'Post Type': item.contentType || 'Post',
+      'Heading / Hook': item.hook || item.heading_hook || '',
+      'Sub-Heading': item.sub_heading || item.subHeading || '',
+      'SHORT CAPTION': item.short_caption || item.captionShort || '',
+      'LONG CAPTION': item.long_caption || item.captionLong || '',
+      HASHTAGS: hashtagsText,
+      'Slide / Reel Breakdown': item.breakdown || '',
     };
   });
 
   const worksheet = xlsx.utils.json_to_sheet(data);
   const workbook = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(workbook, worksheet, "AI Content Calendar");
+  xlsx.utils.book_append_sheet(workbook, worksheet, 'AI Content Calendar');
 
   // Output as buffer
   const buf = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
@@ -120,7 +126,10 @@ export const parseCalendarFile = async (buffer, fileType) => {
  */
 export const parseBrandDocument = async (buffer, mimeType) => {
   let text = '';
-  if (mimeType === 'application/pdf' || mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+  if (
+    mimeType === 'application/pdf' ||
+    mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
     // officeparser handles both pdf and docx from buffers
     return await officeparser.parseOfficeAsync(buffer);
   }
@@ -145,22 +154,25 @@ export const getOrInitPlanUsage = async (workspaceId, planType) => {
       imageLimit: limits.image,
       carouselLimit: limits.carousel,
       videoLimit: limits.video,
-      resetAt: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)
+      resetAt: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1),
     });
     await usage.save();
   }
   return usage;
 };
 
+
 // GoogleAuth for IAM-based signing (serviceAccountEmail approach)
 const _auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
 const TARGET_SA = process.env.VIDEO_SERVICE_ACCOUNT || 'video-signer@ai-mall-484810.iam.gserviceaccount.com';
+
 
 /**
  * Generate a V4 Signed URL for a GCS file using the impersonated SA.
  * Uses serviceAccountEmail + authClient so IAM signs on behalf of the SA,
  * which works with user ADC without needing a local client_email key file.
  */
+
 export const generateSignedUrl = async (gcsUrl) => {
   if (!gcsUrl || typeof gcsUrl !== 'string' || !gcsUrl.includes('storage.googleapis.com/')) return gcsUrl;
 
@@ -178,6 +190,7 @@ export const generateSignedUrl = async (gcsUrl) => {
   const expires = Date.now() + 15 * 60 * 1000; // 15 minutes
 
   // Strategy 1: IAM signBlob via serviceAccountEmail (works with user ADC + impersonation)
+
   try {
     const authClient = await _auth.getClient();
     const file = storage.bucket(bucketInUrl).file(fileName);
@@ -189,8 +202,10 @@ export const generateSignedUrl = async (gcsUrl) => {
       authClient,
     });
     return url;
+
   } catch (err) {
     console.warn(`[GCS] IAM serviceAccountEmail signing failed (${err.message?.substring(0, 80)}) — trying plain getSignedUrl...`);
+
   }
 
   // Strategy 3: Backend proxy — zero signing, works with plain ADC

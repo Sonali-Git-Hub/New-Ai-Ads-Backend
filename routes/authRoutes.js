@@ -1,19 +1,25 @@
-import express from "express";
-import bcrypt from "bcryptjs";
-import mongoose from "mongoose";
-import UserModel from "../models/User.js";
-import generateTokenAndSetCookies from "../utils/generateTokenAndSetCookies.js";
-import { generateOTP } from "../utils/verifiacitonCode.js";
-import { sendVerificationEmail, sendResetPasswordEmail, sendPasswordChangeSuccessEmail, sendResetPasswordOTP, welcomeEmail } from "../utils/Email.js";
-import crypto from "crypto";
-import fs from "fs";
-import path from "path";
-import axios from "axios";
-import { uploadToGCS, gcsFilename } from "../services/gcs.service.js";
-import { OAuth2Client } from "google-auth-library";
-import { getSmartAvatar, isGeneratedAvatar } from "../utils/avatarHelper.js";
-import { verifyToken } from "../middleware/authorization.js";
-import { createSession } from "../utils/sessionHelper.js";
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
+import UserModel from '../models/User.js';
+import generateTokenAndSetCookies from '../utils/generateTokenAndSetCookies.js';
+import { generateOTP } from '../utils/verifiacitonCode.js';
+import {
+  sendVerificationEmail,
+  sendResetPasswordEmail,
+  sendPasswordChangeSuccessEmail,
+  sendResetPasswordOTP,
+  welcomeEmail,
+} from '../utils/Email.js';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import axios from 'axios';
+import { uploadToGCS, gcsFilename } from '../services/gcs.service.js';
+import { OAuth2Client } from 'google-auth-library';
+import { getSmartAvatar, isGeneratedAvatar } from '../utils/avatarHelper.js';
+import { verifyToken } from '../middleware/authorization.js';
+import { createSession } from '../utils/sessionHelper.js';
 import appleSignin from 'apple-signin-auth';
 
 const router = express.Router();
@@ -25,19 +31,29 @@ const CURRENT_PRIVACY_VERSION = process.env.CURRENT_PRIVACY_VERSION || 'v1.1';
 // --- Avatar Helpers moved to utils/avatarHelper.js ---
 
 // --- Proxy Avatar Route ---
-router.get("/proxy-avatar", async (req, res) => {
+router.get('/proxy-avatar', async (req, res) => {
   const { email, name } = req.query;
-  if (!email) return res.redirect("/User.jpeg");
-  
+  if (!email) return res.redirect('/User.jpeg');
+
   const normalizedEmail = email.trim().toLowerCase();
-  const initials = name ? name.trim().split(/\s+/).map(n => n[0]).join('').toUpperCase().slice(0, 2) : normalizedEmail.slice(0, 2).toUpperCase();
-  const fallback = `https://ui-avatars.com/api/?name=${encodeURIComponent(initials || "U")}&background=random&color=fff&size=256`;
+  const initials = name
+    ? name
+        .trim()
+        .split(/\s+/)
+        .map(n => n[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2)
+    : normalizedEmail.slice(0, 2).toUpperCase();
+  const fallback = `https://ui-avatars.com/api/?name=${encodeURIComponent(initials || 'U')}&background=random&color=fff&size=256`;
 
   // For real-time previews, we don't upload to Cloudinary (too slow)
   // We just redirect to the best guess
   const sources = [
-    normalizedEmail.endsWith('@gmail.com') ? `https://www.google.com/s2/photos/profile/${normalizedEmail}?sz=256` : null,
-    `https://www.gravatar.com/avatar/${crypto.createHash('md5').update(normalizedEmail).digest('hex')}?d=404`
+    normalizedEmail.endsWith('@gmail.com')
+      ? `https://www.google.com/s2/photos/profile/${normalizedEmail}?sz=256`
+      : null,
+    `https://www.gravatar.com/avatar/${crypto.createHash('md5').update(normalizedEmail).digest('hex')}?d=404`,
   ].filter(Boolean);
 
   for (const source of sources) {
@@ -52,40 +68,35 @@ router.get("/proxy-avatar", async (req, res) => {
 });
 
 // Test routes
-router.get("/", (req, res) => {
-  res.send("This is the auth");
+router.get('/', (req, res) => {
+  res.send('This is the auth');
 });
 
-router.get("/signup", (req, res) => {
-  res.send("this is signup");
+router.get('/signup', (req, res) => {
+  res.send('this is signup');
 });
 
 // ====================== SIGNUP =======================
-router.post("/signup", async (req, res) => {
+router.post('/signup', async (req, res) => {
   try {
-    const { 
-      name, 
-      email, 
+    const {
+      name,
+      email,
       password,
       acceptedTerms,
       acceptedPrivacy,
       acceptedCookiePolicy,
       termsVersion,
       privacyVersion,
-      cookiePolicyVersion
+      cookiePolicyVersion,
     } = req.body;
 
-    // DB Down Fallback for Signup
+    // Fail-closed: Reject signup when database is unavailable.
+    // SECURITY: Never issue auth tokens when the user store cannot be verified.
     if (mongoose.connection.readyState !== 1) {
-      console.log("[DB] MongoDB unreachable during signup. Granting temporary access.");
-      const demoId = new mongoose.Types.ObjectId().toString();
-      const token = generateTokenAndSetCookies(res, demoId, email, name);
-      return res.status(201).json({
-        id: demoId,
-        name: name || "Demo User",
-        email: email,
-        message: "Demo Mode: Verification bypassed due to DB status",
-        token: token,
+      console.error('[AUTH] Signup rejected: database unavailable.');
+      return res.status(503).json({
+        error: 'Service temporarily unavailable. Please try again later.',
       });
     }
 
@@ -93,14 +104,15 @@ router.post("/signup", async (req, res) => {
     const existingUser = await UserModel.findOne({ email });
 
     if (existingUser) {
-      return res.status(400).json({ error: "User Already Exists With This Email" });
+      return res.status(400).json({ error: 'User Already Exists With This Email' });
     }
 
     // Password Validation
     const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
     if (!passwordRegex.test(password)) {
       return res.status(400).json({
-        error: "Password must be at least 8 characters long and include an uppercase letter, a lowercase letter, a number, and a special character."
+        error:
+          'Password must be at least 8 characters long and include an uppercase letter, a lowercase letter, a number, and a special character.',
       });
     }
 
@@ -135,9 +147,9 @@ router.post("/signup", async (req, res) => {
           title: 'Welcome to AISA!',
           desc: 'Start your journey with your Artificial Intelligence Super Assistant. Need help? Ask us anything!',
           type: 'promo',
-          time: new Date()
-        }
-      ]
+          time: new Date(),
+        },
+      ],
     });
 
     // 📝 Log Initial Free Credits
@@ -148,15 +160,21 @@ router.post("/signup", async (req, res) => {
         action: 'bonus',
         description: 'New User Bonus (Free Tier)',
         credits: 500,
-        balanceAfter: 500
+        balanceAfter: 500,
       });
     } catch (logErr) {
       console.error('Initial CreditLog failed:', logErr.message);
     }
 
     // Generate token cookie
-    const token = generateTokenAndSetCookies(res, newUser._id, newUser.email, newUser.name, newUser.plan, newUser.role);
-
+    const token = generateTokenAndSetCookies(
+      res,
+      newUser._id,
+      newUser.email,
+      newUser.name,
+      newUser.plan,
+      newUser.role
+    );
 
     // Send OTP email
     await sendVerificationEmail(newUser.email, newUser.name, newUser.verificationCode);
@@ -165,64 +183,62 @@ router.post("/signup", async (req, res) => {
       id: newUser._id,
       name: newUser.name,
       email: newUser.email,
-      message: "Verification code sent successfully",
+      message: 'Verification code sent successfully',
       token: token,
       plan: newUser.plan,
     });
   } catch (err) {
-    console.error("Signup Error:", err);
-    res.status(500).json({ error: "Server error during signup" });
+    console.error('Signup Error:', err);
+    res.status(500).json({ error: 'Server error during signup' });
   }
 });
 
 // ====================== LOGIN =======================
-router.post("/login", async (req, res) => {
+router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // DB Down Fallback for Login
+    // Fail-closed: Reject login when database is unavailable.
+    // SECURITY: Never issue auth tokens when user credentials cannot be verified.
     if (mongoose.connection.readyState !== 1) {
-      console.log("[DB] MongoDB unreachable during login. Granting temporary access.");
-      const demoId = new mongoose.Types.ObjectId().toString();
-      const token = generateTokenAndSetCookies(res, demoId, email, "Demo User");
-      return res.status(201).json({
-        id: demoId,
-        name: "Demo User",
-        email: email,
-        message: "LogIn Successfully (Demo Mode)",
-        token: token,
-        role: "user"
+      console.error('[AUTH] Login rejected: database unavailable.');
+      return res.status(503).json({
+        error: 'Service temporarily unavailable. Please try again later.',
       });
     }
 
     // Find user
     const user = await UserModel.findOne({ email });
     if (!user) {
-      return res.status(401).json({ error: "Account not found with this email" });
+      return res.status(401).json({ error: 'Account not found with this email' });
     }
 
     // Compare hashed password
     const isCorrect = await bcrypt.compare(password, user.password);
     if (!isCorrect) {
-      return res.status(401).json({ error: "Incorrect password" });
+      return res.status(401).json({ error: 'Incorrect password' });
     }
 
     // Verify Terms Version
     const reqTermsVersion = req.body?.termsVersion || req.query?.termsVersion;
     const reqPrivacyVersion = req.body?.privacyVersion || req.query?.privacyVersion;
 
-    const hasAcceptedLatestTerms = user.termsVersion === CURRENT_TERMS_VERSION && user.privacyVersion === CURRENT_PRIVACY_VERSION;
-    const clientClaimsLatest = (req.body?.acceptedTerms || req.query?.acceptedTerms === 'true') && 
-                               reqTermsVersion === CURRENT_TERMS_VERSION && 
-                               reqPrivacyVersion === CURRENT_PRIVACY_VERSION;
+    const hasAcceptedLatestTerms =
+      user.termsVersion === CURRENT_TERMS_VERSION &&
+      user.privacyVersion === CURRENT_PRIVACY_VERSION;
+    const clientClaimsLatest =
+      (req.body?.acceptedTerms || req.query?.acceptedTerms === 'true') &&
+      reqTermsVersion === CURRENT_TERMS_VERSION &&
+      reqPrivacyVersion === CURRENT_PRIVACY_VERSION;
 
     if (!hasAcceptedLatestTerms && !clientClaimsLatest) {
       return res.status(403).json({
         success: false,
-        code: "TERMS_UPDATE_REQUIRED",
-        error: "Terms and Conditions or Privacy Policy have been updated. Please accept the new terms to continue.",
+        code: 'TERMS_UPDATE_REQUIRED',
+        error:
+          'Terms and Conditions or Privacy Policy have been updated. Please accept the new terms to continue.',
         currentTermsVersion: CURRENT_TERMS_VERSION,
-        currentPrivacyVersion: CURRENT_PRIVACY_VERSION
+        currentPrivacyVersion: CURRENT_PRIVACY_VERSION,
       });
     }
 
@@ -237,9 +253,16 @@ router.post("/login", async (req, res) => {
     }
 
     // Remove normalisePlan
-    const userPlan = user.plan || "Basic";
+    const userPlan = user.plan || 'Basic';
     // Generate token
-    const token = generateTokenAndSetCookies(res, user._id, user.email, user.name, userPlan, user.role);
+    const token = generateTokenAndSetCookies(
+      res,
+      user._id,
+      user.email,
+      user.name,
+      userPlan,
+      user.role
+    );
 
     // Track Session
     await createSession(user._id, token, req);
@@ -252,21 +275,21 @@ router.post("/login", async (req, res) => {
           title: 'Welcome to AISA!',
           desc: 'Start your journey with your Artificial Intelligence Super Assistant. Need help? Ask us anything!',
           type: 'promo',
-          time: new Date()
+          time: new Date(),
         },
         {
           id: `welcome_${Date.now()}_2`,
           title: 'AISA v2.4.0 is here!',
           desc: 'New features: Dynamic Accent Colors and improved Voice Synthesis are now live. Check them out in General settings.',
           type: 'update',
-          time: new Date(Date.now() - 7200000)
+          time: new Date(Date.now() - 7200000),
         },
         {
           id: `welcome_${Date.now()}_3`,
           title: 'Plan Expiring Soon',
           desc: 'Your "Pro" plan will end in 3 days. Renew now to keep enjoying unlimited AI access.',
           type: 'alert',
-          time: new Date(Date.now() - 3600000)
+          time: new Date(Date.now() - 3600000),
         },
       ];
     }
@@ -278,7 +301,7 @@ router.post("/login", async (req, res) => {
       desc: `Successfully logged in at ${new Date().toLocaleTimeString()}`,
       type: 'alert', // efficient check icon
       time: new Date(),
-      isRead: false
+      isRead: false,
     });
 
     // Limit inbox size
@@ -296,17 +319,16 @@ router.post("/login", async (req, res) => {
       id: user._id,
       name: user.name,
       email: user.email,
-      message: "LogIn Successfully",
+      message: 'LogIn Successfully',
       token: token,
       role: user.role,
       plan: user.plan,
       avatar: user.avatar,
-      notifications: user.notificationsInbox
+      notifications: user.notificationsInbox,
     });
-
   } catch (err) {
-    console.error("Login Error:", err);
-    res.status(500).json({ error: "Server error during login" });
+    console.error('Login Error:', err);
+    res.status(500).json({ error: 'Server error during login' });
   }
 });
 
@@ -316,20 +338,20 @@ router.post("/login", async (req, res) => {
  * Common handler to find or create a user after any social authentication
  */
 const handleSocialUser = async (profile, req, res, isRedirect = true) => {
-  console.log("[Backend handleSocialUser Debug] req.body:", JSON.stringify(req.body, null, 2));
+  console.log('[Backend handleSocialUser Debug] req.body:', JSON.stringify(req.body, null, 2));
   const { email, name, picture, provider, providerId } = profile;
 
   if (!email) {
-    return res.status(400).json({ error: "Email is required from social provider" });
+    return res.status(400).json({ error: 'Email is required from social provider' });
   }
 
   try {
     // 1. Check if user already has this specific social account linked
     let user = await UserModel.findOne({
       $or: [
-        { "socialLinks.provider": provider, "socialLinks.providerId": providerId },
-        { provider, providerId }
-      ]
+        { 'socialLinks.provider': provider, 'socialLinks.providerId': providerId },
+        { provider, providerId },
+      ],
     });
 
     if (!user) {
@@ -339,9 +361,17 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
       if (user) {
         // Always check for picture updates if current is generated
         if (isGeneratedAvatar(user.avatar) && picture) {
-          if (picture.includes('googleusercontent.com') || picture.includes('fbcdn.net') || picture.includes('twimg.com') || picture.includes('microsoft.com')) {
+          if (
+            picture.includes('googleusercontent.com') ||
+            picture.includes('fbcdn.net') ||
+            picture.includes('twimg.com') ||
+            picture.includes('microsoft.com')
+          ) {
             try {
-              const avatarRes = await axios.get(picture, { responseType: 'arraybuffer', timeout: 5000 });
+              const avatarRes = await axios.get(picture, {
+                responseType: 'arraybuffer',
+                timeout: 5000,
+              });
               const buffer = Buffer.from(avatarRes.data);
               const gcsRes = await uploadToGCS(buffer, {
                 folder: 'user_avatars',
@@ -350,7 +380,7 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
               });
               user.avatar = gcsRes.publicUrl;
             } catch (e) {
-              user.avatar = picture; 
+              user.avatar = picture;
             }
           } else {
             user.avatar = picture;
@@ -358,7 +388,9 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
         }
 
         if (user.provider !== provider.toLowerCase()) {
-          console.log(`[Social Auth] Linking ${provider.toUpperCase()} account to existing user: ${email}`);
+          console.log(
+            `[Social Auth] Linking ${provider.toUpperCase()} account to existing user: ${email}`
+          );
           if (!user.socialLinks) user.socialLinks = [];
           if (!user.socialLinks.some(s => s.provider === provider.toLowerCase())) {
             user.socialLinks.push({ provider, providerId });
@@ -375,19 +407,26 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
         const reqTermsVersion = req.body?.termsVersion || req.query?.termsVersion;
         const reqPrivacyVersion = req.body?.privacyVersion || req.query?.privacyVersion;
 
-        const clientClaimsLatest = (req.body?.acceptedTerms || req.query?.acceptedTerms === 'true' || req.body?.acceptedTerms === true) && 
-                                   (req.body?.acceptedPrivacy || req.query?.acceptedPrivacy === 'true' || req.body?.acceptedPrivacy === true) &&
-                                   reqTermsVersion === CURRENT_TERMS_VERSION && 
-                                   reqPrivacyVersion === CURRENT_PRIVACY_VERSION;
+        const clientClaimsLatest =
+          (req.body?.acceptedTerms ||
+            req.query?.acceptedTerms === 'true' ||
+            req.body?.acceptedTerms === true) &&
+          (req.body?.acceptedPrivacy ||
+            req.query?.acceptedPrivacy === 'true' ||
+            req.body?.acceptedPrivacy === true) &&
+          reqTermsVersion === CURRENT_TERMS_VERSION &&
+          reqPrivacyVersion === CURRENT_PRIVACY_VERSION;
 
         if (!clientClaimsLatest) {
-          console.log(`[Social Auth] Blocked new user creation: Terms acceptance required for ${email}`);
+          console.log(
+            `[Social Auth] Blocked new user creation: Terms acceptance required for ${email}`
+          );
           return res.status(403).json({
             success: false,
-            code: "TERMS_UPDATE_REQUIRED",
-            error: "Terms and Conditions and Privacy Policy must be accepted to create an account.",
+            code: 'TERMS_UPDATE_REQUIRED',
+            error: 'Terms and Conditions and Privacy Policy must be accepted to create an account.',
             currentTermsVersion: CURRENT_TERMS_VERSION,
-            currentPrivacyVersion: CURRENT_PRIVACY_VERSION
+            currentPrivacyVersion: CURRENT_PRIVACY_VERSION,
           });
         }
 
@@ -400,9 +439,11 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
         user = await UserModel.create({
           name: name || `${provider} User`,
           email: email,
-          password: crypto.randomBytes(16).toString("hex"), // Secure random password
+          password: crypto.randomBytes(16).toString('hex'), // Secure random password
           credits: 500, // Explicitly set to match README Free Tier
-          avatar: picture || `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'User')}&background=random`,
+          avatar:
+            picture ||
+            `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'User')}&background=random`,
           isVerified: true,
           provider: provider.toLowerCase(),
           providerId: providerId,
@@ -414,17 +455,19 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
           privacyAcceptedAt: now,
           cookiePolicyAcceptedAt: now,
           termsVersion: req.body?.termsVersion || req.query?.termsVersion || CURRENT_TERMS_VERSION,
-          privacyVersion: req.body?.privacyVersion || req.query?.privacyVersion || CURRENT_PRIVACY_VERSION,
-          cookiePolicyVersion: req.body?.cookiePolicyVersion || req.query?.cookiePolicyVersion || '1.0',
+          privacyVersion:
+            req.body?.privacyVersion || req.query?.privacyVersion || CURRENT_PRIVACY_VERSION,
+          cookiePolicyVersion:
+            req.body?.cookiePolicyVersion || req.query?.cookiePolicyVersion || '1.0',
           notificationsInbox: [
             {
               id: `welcome_${Date.now()}`,
               title: `Welcome to AISA via ${provider}!`,
               desc: 'Your account has been successfully created. Explore our AI features!',
               type: 'update',
-              time: now
-            }
-          ]
+              time: now,
+            },
+          ],
         });
 
         // 📝 Log Initial Free Credits
@@ -435,14 +478,16 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
             action: 'bonus',
             description: 'New User Bonus (Free Tier)',
             credits: 500,
-            balanceAfter: 500
+            balanceAfter: 500,
           });
         } catch (logErr) {
           console.error('Social Initial CreditLog failed:', logErr.message);
         }
 
         // Send welcome email asynchronously
-        welcomeEmail(user.name, user.email).catch(err => console.error("Social welcome email error:", err));
+        welcomeEmail(user.name, user.email).catch(err =>
+          console.error('Social welcome email error:', err)
+        );
       }
     }
 
@@ -450,26 +495,36 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
     const reqTermsVersion = req.body?.termsVersion || req.query?.termsVersion;
     const reqPrivacyVersion = req.body?.privacyVersion || req.query?.privacyVersion;
 
-    const hasAcceptedLatestTerms = user.termsVersion === CURRENT_TERMS_VERSION && user.privacyVersion === CURRENT_PRIVACY_VERSION;
-    const clientClaimsLatest = (req.body?.acceptedTerms || req.query?.acceptedTerms === 'true') && 
-                               reqTermsVersion === CURRENT_TERMS_VERSION && 
-                               reqPrivacyVersion === CURRENT_PRIVACY_VERSION;
+    const hasAcceptedLatestTerms =
+      user.termsVersion === CURRENT_TERMS_VERSION &&
+      user.privacyVersion === CURRENT_PRIVACY_VERSION;
+    const clientClaimsLatest =
+      (req.body?.acceptedTerms || req.query?.acceptedTerms === 'true') &&
+      reqTermsVersion === CURRENT_TERMS_VERSION &&
+      reqPrivacyVersion === CURRENT_PRIVACY_VERSION;
 
     console.log(`[Social Auth Terms Check Debug] Email: ${user.email}`);
-    console.log(`- hasAcceptedLatestTerms: ${hasAcceptedLatestTerms} (User: ${user.termsVersion}/${user.privacyVersion}, Current: ${CURRENT_TERMS_VERSION}/${CURRENT_PRIVACY_VERSION})`);
-    console.log(`- clientClaimsLatest: ${clientClaimsLatest} (Req acceptedTerms: ${req.body?.acceptedTerms}, Version: ${reqTermsVersion}/${reqPrivacyVersion})`);
+    console.log(
+      `- hasAcceptedLatestTerms: ${hasAcceptedLatestTerms} (User: ${user.termsVersion}/${user.privacyVersion}, Current: ${CURRENT_TERMS_VERSION}/${CURRENT_PRIVACY_VERSION})`
+    );
+    console.log(
+      `- clientClaimsLatest: ${clientClaimsLatest} (Req acceptedTerms: ${req.body?.acceptedTerms}, Version: ${reqTermsVersion}/${reqPrivacyVersion})`
+    );
 
     if (!hasAcceptedLatestTerms && !clientClaimsLatest) {
       if (isRedirect) {
-        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-        return res.redirect(`${frontendUrl}/login?error=TERMS_UPDATE_REQUIRED&provider=${provider.toLowerCase()}`);
+        const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+        return res.redirect(
+          `${frontendUrl}/login?error=TERMS_UPDATE_REQUIRED&provider=${provider.toLowerCase()}`
+        );
       }
       return res.status(403).json({
         success: false,
-        code: "TERMS_UPDATE_REQUIRED",
-        error: "Terms and Conditions or Privacy Policy have been updated. Please accept the new terms to continue.",
+        code: 'TERMS_UPDATE_REQUIRED',
+        error:
+          'Terms and Conditions or Privacy Policy have been updated. Please accept the new terms to continue.',
         currentTermsVersion: CURRENT_TERMS_VERSION,
-        currentPrivacyVersion: CURRENT_PRIVACY_VERSION
+        currentPrivacyVersion: CURRENT_PRIVACY_VERSION,
       });
     }
 
@@ -484,55 +539,66 @@ const handleSocialUser = async (profile, req, res, isRedirect = true) => {
     }
 
     // Generate JWT
-    const token = generateTokenAndSetCookies(res, user._id, user.email, user.name, user.plan, user.role);
+    const token = generateTokenAndSetCookies(
+      res,
+      user._id,
+      user.email,
+      user.name,
+      user.plan,
+      user.role
+    );
 
     // Track Session
     await createSession(user._id, token, req);
 
     if (isRedirect) {
-      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-      const redirectUrl = `${frontendUrl}/login?social_auth=true&token=${token}&userId=${user._id}&userName=${encodeURIComponent(user.name)}&userEmail=${user.email}&provider=${provider.toLowerCase()}&picture=${encodeURIComponent(user.avatar || "")}`;
+      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+      const redirectUrl = `${frontendUrl}/login?social_auth=true&token=${token}&userId=${user._id}&userName=${encodeURIComponent(user.name)}&userEmail=${user.email}&provider=${provider.toLowerCase()}&picture=${encodeURIComponent(user.avatar || '')}`;
       return res.redirect(redirectUrl);
     } else {
       return res.status(200).json({
         id: user._id,
         name: user.name,
         email: user.email,
-        message: "Social Login Successfully",
+        message: 'Social Login Successfully',
         token: token,
         role: user.role,
         plan: user.plan,
         notifications: user.notificationsInbox,
-        provider: user.provider
+        provider: user.provider,
       });
     }
   } catch (err) {
     console.error(`[Social Auth Error] ${provider}:`, err);
     if (isRedirect) {
-      const fallbackFrontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+      const fallbackFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
       return res.redirect(`${fallbackFrontendUrl}/login?error=Authentication failed`);
     } else {
-      return res.status(500).json({ error: "Authentication failed" });
+      return res.status(500).json({ error: 'Authentication failed' });
     }
   }
 };
 
 // --- Real OAuth Helpers ---
-const fetchGitHubProfile = async (code) => {
-  const response = await axios.post('https://github.com/login/oauth/access_token', {
-    client_id: process.env.GITHUB_CLIENT_ID,
-    client_secret: process.env.GITHUB_CLIENT_SECRET,
-    code
-  }, { headers: { Accept: 'application/json' } });
+const fetchGitHubProfile = async code => {
+  const response = await axios.post(
+    'https://github.com/login/oauth/access_token',
+    {
+      client_id: process.env.GITHUB_CLIENT_ID,
+      client_secret: process.env.GITHUB_CLIENT_SECRET,
+      code,
+    },
+    { headers: { Accept: 'application/json' } }
+  );
 
   const accessToken = response.data.access_token;
   const userRes = await axios.get('https://api.github.com/user', {
-    headers: { Authorization: `Bearer ${accessToken}` }
+    headers: { Authorization: `Bearer ${accessToken}` },
   });
 
   // Emails might be private, fetch separately
   const emailRes = await axios.get('https://api.github.com/user/emails', {
-    headers: { Authorization: `Bearer ${accessToken}` }
+    headers: { Authorization: `Bearer ${accessToken}` },
   });
   const primaryEmail = emailRes.data.find(e => e.primary)?.email || userRes.data.email;
 
@@ -541,11 +607,11 @@ const fetchGitHubProfile = async (code) => {
     providerId: userRes.data.id.toString(),
     name: userRes.data.name || userRes.data.login,
     email: primaryEmail,
-    picture: userRes.data.avatar_url
+    picture: userRes.data.avatar_url,
   };
 };
 
-const fetchDiscordProfile = async (code) => {
+const fetchDiscordProfile = async code => {
   const params = new URLSearchParams();
   params.append('client_id', process.env.DISCORD_CLIENT_ID);
   params.append('client_secret', process.env.DISCORD_CLIENT_SECRET);
@@ -557,7 +623,7 @@ const fetchDiscordProfile = async (code) => {
   const accessToken = response.data.access_token;
 
   const userRes = await axios.get('https://discord.com/api/users/@me', {
-    headers: { Authorization: `Bearer ${accessToken}` }
+    headers: { Authorization: `Bearer ${accessToken}` },
   });
 
   return {
@@ -565,26 +631,26 @@ const fetchDiscordProfile = async (code) => {
     providerId: userRes.data.id,
     name: userRes.data.username,
     email: userRes.data.email,
-    picture: `https://cdn.discordapp.com/avatars/${userRes.data.id}/${userRes.data.avatar}.png`
+    picture: `https://cdn.discordapp.com/avatars/${userRes.data.id}/${userRes.data.avatar}.png`,
   };
 };
 
-const fetchFacebookProfile = async (code) => {
+const fetchFacebookProfile = async code => {
   const tokenRes = await axios.get(`https://graph.facebook.com/v12.0/oauth/access_token`, {
     params: {
       client_id: process.env.FACEBOOK_APP_ID,
       client_secret: process.env.FACEBOOK_APP_SECRET,
       redirect_uri: `${process.env.BACKEND_URL}/api/auth/facebook/callback`,
-      code
-    }
+      code,
+    },
   });
 
   const accessToken = tokenRes.data.access_token;
   const userRes = await axios.get(`https://graph.facebook.com/me`, {
     params: {
       access_token: accessToken,
-      fields: 'id,name,email,picture.type(large)'
-    }
+      fields: 'id,name,email,picture.type(large)',
+    },
   });
 
   return {
@@ -592,20 +658,49 @@ const fetchFacebookProfile = async (code) => {
     providerId: userRes.data.id,
     name: userRes.data.name,
     email: userRes.data.email,
-    picture: userRes.data.picture?.data?.url
+    picture: userRes.data.picture?.data?.url,
   };
 };
 
 // --- Simulation Template ---
 const devLoginTemplate = (provider, email) => {
   const config = {
-    GitHub: { color: '#24292e', logo: 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12', bg: '#f6f8fa' },
-    Facebook: { color: '#1877F2', logo: 'M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.469h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.469h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z', bg: '#ecf3ff' },
-    Discord: { color: '#5865F2', logo: 'M20.317 4.37a19.791 19.791 0 00-4.885-1.515.074.074 0 00-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 00-5.487 0 12.64 12.64 0 00-.617-1.25.077.077 0 00-.079-.037 19.736 19.736 0 00-4.885 1.515.069.069 0 00-.032.027C.533 9.048-.32 13.572.099 18.057a.082.082 0 00.031.057 19.9 19.9 0 005.993 3.03.078.078 0 00.084-.028 14.09 14.09 0 001.226-1.994.076.076 0 00-.041-.106 13.107 13.107 0 01-1.872-.892.077.077 0 01-.008-.128c.125-.094.252-.192.37-.294a.077.077 0 01.077-.01c3.927 1.793 8.18 1.793 12.062 0a.077.077 0 01.078.01c.12.102.246.2.373.294a.077.077 0 01-.006.127 12.298 12.298 0 01-1.873.893.077.077 0 00-.041.107 14.361 14.361 0 001.226 1.994.077.077 0 00.084.028 19.839 19.839 0 006.002-3.03.077.077 0 00.032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 00-.031-.03z', bg: '#36393f' },
-    Microsoft: { color: '#00A4EF', logo: 'M11.4 24H0V12.6h11.4V24zM24 24H12.6V12.6H24V24zM11.4 11.4H0V0h11.4v11.4zM24 11.4H12.6V0H24v11.4z', bg: '#e6e6e6' },
-    Apple: { color: '#000000', logo: 'm150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.197-2.12-9.973-3.17-14.34-3.17-4.58 0-9.492 1.05-14.746 3.17-5.254 2.13-9.49 3.29-12.71 3.48-5.253.39-10.37-1.77-15.35-6.47-3.04-2.79-6.79-7.14-11.24-13.06-4.45-5.91-8.25-12.51-11.41-19.78-3.15-7.26-4.73-14.85-4.73-22.77 0-10.73 2.53-19.89 7.58-27.48 4.09-6.13 9.42-10.66 15.98-13.59 6.57-2.93 13.25-4.4 20.03-4.4 4.04 0 9.06 1.05 15.08 3.14 6.02 2.1 10.15 3.15 12.39 3.15 1.48 0 5.8-1.12 12.96-3.37 7.16-2.25 13.3-3.23 18.42-2.93 13 1.08 23.36 6.3 31.06 15.65-11.52 6.93-17.28 17.06-17.28 30.38 0 10.18 3.03 18.67 9.09 25.44 3.04 3.42 6.78 6.24 11.23 8.48zm-26.65-103.11c0 8.08-3 15.82-8.99 23.23-7.55 9.06-16.14 14-25.75 14.86-.34-8.15 2.68-15.97 9.05-23.47 3.25-3.83 7.37-7.25 12.35-10.27 4.99-3.01 9.42-4.63 13.28-4.87.04.18.06.35.06.52z', viewBox: '0 0 170 170', bg: '#000000' },
-    Twitter: { color: '#1DA1F2', logo: 'M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.84 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-74.96 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z', bg: '#15202b' },
-    LinkedIn: { color: '#0077B5', logo: 'M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.454C23.205 24 24 23.227 24 22.271V1.729C24 .774 23.205 0 22.225 0z', bg: '#f3f6f8' }
+    GitHub: {
+      color: '#24292e',
+      logo: 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12',
+      bg: '#f6f8fa',
+    },
+    Facebook: {
+      color: '#1877F2',
+      logo: 'M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.469h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.469h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z',
+      bg: '#ecf3ff',
+    },
+    Discord: {
+      color: '#5865F2',
+      logo: 'M20.317 4.37a19.791 19.791 0 00-4.885-1.515.074.074 0 00-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 00-5.487 0 12.64 12.64 0 00-.617-1.25.077.077 0 00-.079-.037 19.736 19.736 0 00-4.885 1.515.069.069 0 00-.032.027C.533 9.048-.32 13.572.099 18.057a.082.082 0 00.031.057 19.9 19.9 0 005.993 3.03.078.078 0 00.084-.028 14.09 14.09 0 001.226-1.994.076.076 0 00-.041-.106 13.107 13.107 0 01-1.872-.892.077.077 0 01-.008-.128c.125-.094.252-.192.37-.294a.077.077 0 01.077-.01c3.927 1.793 8.18 1.793 12.062 0a.077.077 0 01.078.01c.12.102.246.2.373.294a.077.077 0 01-.006.127 12.298 12.298 0 01-1.873.893.077.077 0 00-.041.107 14.361 14.361 0 001.226 1.994.077.077 0 00.084.028 19.839 19.839 0 006.002-3.03.077.077 0 00.032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 00-.031-.03z',
+      bg: '#36393f',
+    },
+    Microsoft: {
+      color: '#00A4EF',
+      logo: 'M11.4 24H0V12.6h11.4V24zM24 24H12.6V12.6H24V24zM11.4 11.4H0V0h11.4v11.4zM24 11.4H12.6V0H24v11.4z',
+      bg: '#e6e6e6',
+    },
+    Apple: {
+      color: '#000000',
+      logo: 'm150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.197-2.12-9.973-3.17-14.34-3.17-4.58 0-9.492 1.05-14.746 3.17-5.254 2.13-9.49 3.29-12.71 3.48-5.253.39-10.37-1.77-15.35-6.47-3.04-2.79-6.79-7.14-11.24-13.06-4.45-5.91-8.25-12.51-11.41-19.78-3.15-7.26-4.73-14.85-4.73-22.77 0-10.73 2.53-19.89 7.58-27.48 4.09-6.13 9.42-10.66 15.98-13.59 6.57-2.93 13.25-4.4 20.03-4.4 4.04 0 9.06 1.05 15.08 3.14 6.02 2.1 10.15 3.15 12.39 3.15 1.48 0 5.8-1.12 12.96-3.37 7.16-2.25 13.3-3.23 18.42-2.93 13 1.08 23.36 6.3 31.06 15.65-11.52 6.93-17.28 17.06-17.28 30.38 0 10.18 3.03 18.67 9.09 25.44 3.04 3.42 6.78 6.24 11.23 8.48zm-26.65-103.11c0 8.08-3 15.82-8.99 23.23-7.55 9.06-16.14 14-25.75 14.86-.34-8.15 2.68-15.97 9.05-23.47 3.25-3.83 7.37-7.25 12.35-10.27 4.99-3.01 9.42-4.63 13.28-4.87.04.18.06.35.06.52z',
+      viewBox: '0 0 170 170',
+      bg: '#000000',
+    },
+    Twitter: {
+      color: '#1DA1F2',
+      logo: 'M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.84 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-74.96 13.998-13.985 0-.21 0-.42-.015-.63A9.935 9.935 0 0024 4.59z',
+      bg: '#15202b',
+    },
+    LinkedIn: {
+      color: '#0077B5',
+      logo: 'M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.454C23.205 24 24 23.227 24 22.271V1.729C24 .774 23.205 0 22.225 0z',
+      bg: '#f3f6f8',
+    },
   }[provider] || { color: '#4285F4', logo: '', bg: '#ffffff' };
 
   return `
@@ -763,19 +858,19 @@ const devLoginTemplate = (provider, email) => {
 
 // --- Main Routes ---
 
-router.get("/google", async (req, res) => {
+router.get('/google', async (req, res) => {
   // This is handled via popup on frontend usually, but if hit directly:
   res.redirect(`${process.env.FRONTEND_URL}/login`);
 });
 
 // POST /google — called by frontend after @react-oauth/google returns an access token
-router.post("/google", async (req, res) => {
+router.post('/google', async (req, res) => {
   try {
-    console.log("[Backend POST /google Debug] req.body:", JSON.stringify(req.body, null, 2));
+    console.log('[Backend POST /google Debug] req.body:', JSON.stringify(req.body, null, 2));
     const { credential, email: bodyEmail, name: bodyName, picture: bodyPicture } = req.body;
 
     if (!credential) {
-      return res.status(400).json({ error: "Missing required field: credential is required" });
+      return res.status(400).json({ error: 'Missing required field: credential is required' });
     }
 
     let googleId;
@@ -784,7 +879,7 @@ router.post("/google", async (req, res) => {
     let picture = bodyPicture;
 
     // Check if the credential is a JWT ID token or an access token
-    const isJwt = credential.split(".").length === 3;
+    const isJwt = credential.split('.').length === 3;
 
     if (isJwt) {
       try {
@@ -798,8 +893,8 @@ router.post("/google", async (req, res) => {
         if (!name) name = payload.name;
         if (!picture) picture = payload.picture;
       } catch (jwtErr) {
-        console.error("[Google Login] JWT Verification failed:", jwtErr.message);
-        return res.status(401).json({ error: "Invalid or expired Google ID Token" });
+        console.error('[Google Login] JWT Verification failed:', jwtErr.message);
+        return res.status(401).json({ error: 'Invalid or expired Google ID Token' });
       }
     } else {
       // It's an access token. Verify via Google API.
@@ -812,7 +907,7 @@ router.post("/google", async (req, res) => {
       } catch (tokenErr) {
         // Fallback: verify by calling userinfo endpoint
         try {
-          const userInfo = await axios.get("https://www.googleapis.com/oauth2/v3/userinfo", {
+          const userInfo = await axios.get('https://www.googleapis.com/oauth2/v3/userinfo', {
             headers: { Authorization: `Bearer ${credential}` },
           });
           googleId = userInfo.data.sub;
@@ -820,23 +915,23 @@ router.post("/google", async (req, res) => {
           if (!name) name = userInfo.data.name;
           if (!picture) picture = userInfo.data.picture;
         } catch (userInfoErr) {
-          console.error("[Google Login] Access token verification failed:", userInfoErr.message);
-          return res.status(401).json({ error: "Invalid or expired Google Access Token" });
+          console.error('[Google Login] Access token verification failed:', userInfoErr.message);
+          return res.status(401).json({ error: 'Invalid or expired Google Access Token' });
         }
       }
     }
 
     if (!email) {
-      return res.status(400).json({ error: "Email could not be verified from Google account" });
+      return res.status(400).json({ error: 'Email could not be verified from Google account' });
     }
 
     // Delegate to the shared social-user handler (isRedirect=false → returns JSON)
     await handleSocialUser(
       {
         email,
-        name: name || email.split("@")[0],
-        picture: picture || "",
-        provider: "google",
+        name: name || email.split('@')[0],
+        picture: picture || '',
+        provider: 'google',
         providerId: String(googleId),
       },
       req,
@@ -844,57 +939,70 @@ router.post("/google", async (req, res) => {
       false // return JSON, not a redirect
     );
   } catch (err) {
-    console.error("[Google Login Error]:", err);
-    res.status(500).json({ error: "Google login failed on server" });
+    console.error('[Google Login Error]:', err);
+    res.status(500).json({ error: 'Google login failed on server' });
   }
 });
 
-router.get("/github", (req, res) => {
+router.get('/github', (req, res) => {
   const { email } = req.query;
   if (!process.env.GITHUB_CLIENT_ID) return res.send(devLoginTemplate('GitHub', email));
 
   const clientId = process.env.GITHUB_CLIENT_ID;
   const redirectUri = encodeURIComponent(`${process.env.BACKEND_URL}/api/auth/github/callback`);
-  res.redirect(`https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email`);
+  res.redirect(
+    `https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email`
+  );
 });
 
-router.get("/facebook", (req, res) => {
+router.get('/facebook', (req, res) => {
   const { email } = req.query;
   if (!process.env.FACEBOOK_APP_ID) return res.send(devLoginTemplate('Facebook', email));
 
   const appId = process.env.FACEBOOK_APP_ID;
   const redirectUri = encodeURIComponent(`${process.env.BACKEND_URL}/api/auth/facebook/callback`);
-  res.redirect(`https://www.facebook.com/v12.0/dialog/oauth?client_id=${appId}&redirect_uri=${redirectUri}&scope=email,public_profile`);
+  res.redirect(
+    `https://www.facebook.com/v12.0/dialog/oauth?client_id=${appId}&redirect_uri=${redirectUri}&scope=email,public_profile`
+  );
 });
 
-router.get("/discord", (req, res) => {
+router.get('/discord', (req, res) => {
   const { email } = req.query;
   if (!process.env.DISCORD_CLIENT_ID) return res.send(devLoginTemplate('Discord', email));
 
   const clientId = process.env.DISCORD_CLIENT_ID;
   const redirectUri = encodeURIComponent(`${process.env.BACKEND_URL}/api/auth/discord/callback`);
-  res.redirect(`https://discord.com/api/oauth2/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=identify%20email`);
+  res.redirect(
+    `https://discord.com/api/oauth2/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=identify%20email`
+  );
 });
 
-router.get("/microsoft", (req, res) => {
+router.get('/microsoft', (req, res) => {
   const { email } = req.query;
   if (!process.env.MICROSOFT_CLIENT_ID) return res.send(devLoginTemplate('Microsoft', email));
 
   const clientId = process.env.MICROSOFT_CLIENT_ID;
   const redirectUri = encodeURIComponent(`${process.env.BACKEND_URL}/api/auth/microsoft/callback`);
-  res.redirect(`https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=${clientId}&response_type=code&redirect_uri=${redirectUri}&response_mode=query&scope=openid%20profile%20email`);
+  res.redirect(
+    `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=${clientId}&response_type=code&redirect_uri=${redirectUri}&response_mode=query&scope=openid%20profile%20email`
+  );
 });
 
-router.get("/apple", (req, res) => {
+router.get('/apple', (req, res) => {
   const clientId = process.env.APPLE_CLIENT_ID;
-  if (!clientId || !process.env.APPLE_TEAM_ID || !process.env.APPLE_KEY_ID || !process.env.APPLE_PRIVATE_KEY) {
+  if (
+    !clientId ||
+    !process.env.APPLE_TEAM_ID ||
+    !process.env.APPLE_KEY_ID ||
+    !process.env.APPLE_PRIVATE_KEY
+  ) {
     // Fallback to simulation template if credentials are missing
     return res.send(devLoginTemplate('Apple', req.query.email));
   }
 
   const redirectUri = `${process.env.BACKEND_URL || 'http://localhost:8080'}/api/auth/apple/callback`;
   const scope = 'name email';
-  
+
   const { acceptedTerms, termsVersion, privacyVersion } = req.query;
   const randomHex = crypto.randomBytes(16).toString('hex');
   const state = `${randomHex}:${acceptedTerms || ''}:${termsVersion || ''}:${privacyVersion || ''}`;
@@ -910,7 +1018,7 @@ router.get("/apple", (req, res) => {
   res.redirect(authorizationUrl);
 });
 
-router.post("/apple/callback", async (req, res) => {
+router.post('/apple/callback', async (req, res) => {
   console.log(`[DEBUG Apple Callback Body]:`, JSON.stringify(req.body));
   const { code, id_token: bodyIdToken, user: userJson, state } = req.body;
 
@@ -922,20 +1030,24 @@ router.post("/apple/callback", async (req, res) => {
   }
 
   try {
-    console.log(`[DEBUG Apple] Apple Callback started. Code: ${code ? 'Present' : 'Missing'}, ID Token: ${bodyIdToken ? 'Present' : 'Missing'}`);
+    console.log(
+      `[DEBUG Apple] Apple Callback started. Code: ${code ? 'Present' : 'Missing'}, ID Token: ${bodyIdToken ? 'Present' : 'Missing'}`
+    );
 
     const clientId = process.env.APPLE_CLIENT_ID;
     const teamId = process.env.APPLE_TEAM_ID;
     const keyId = process.env.APPLE_KEY_ID;
     let privateKey = process.env.APPLE_PRIVATE_KEY;
-    
-    console.log(`[DEBUG Apple] Env Vars - ClientID: ${clientId}, TeamID: ${teamId}, KeyID: ${keyId}, PrivateKey: ${privateKey ? 'Present (' + privateKey.length + ' chars)' : 'Missing'}`);
+
+    console.log(
+      `[DEBUG Apple] Env Vars - ClientID: ${clientId}, TeamID: ${teamId}, KeyID: ${keyId}, PrivateKey: ${privateKey ? 'Present (' + privateKey.length + ' chars)' : 'Missing'}`
+    );
 
     // EXPLICIT CHECK FOR VARIABLES
-    if (!clientId) throw new Error("APPLE_CLIENT_ID is missing from server env");
-    if (!teamId) throw new Error("APPLE_TEAM_ID is missing from server env");
-    if (!keyId) throw new Error("APPLE_KEY_ID is missing from server env");
-    if (!privateKey) throw new Error("APPLE_PRIVATE_KEY is missing from server env");
+    if (!clientId) throw new Error('APPLE_CLIENT_ID is missing from server env');
+    if (!teamId) throw new Error('APPLE_TEAM_ID is missing from server env');
+    if (!keyId) throw new Error('APPLE_KEY_ID is missing from server env');
+    if (!privateKey) throw new Error('APPLE_PRIVATE_KEY is missing from server env');
 
     // Check if APPLE_PRIVATE_KEY is a file path
     if (privateKey.endsWith('.p8') || privateKey.endsWith('.pem')) {
@@ -953,7 +1065,7 @@ router.post("/apple/callback", async (req, res) => {
     if (privateKey.startsWith('"') && privateKey.endsWith('"')) {
       privateKey = privateKey.substring(1, privateKey.length - 1);
     }
-    
+
     if (privateKey.includes('BEGIN PRIVATE KEY')) {
       // Robust re-builder: strip EVERYTHING then chunk it out cleanly.
       // This protects against bad copy/pasting in Google Cloud Run where space might be injected instead of newline.
@@ -965,13 +1077,15 @@ router.post("/apple/callback", async (req, res) => {
 
       let formattedKey = '-----BEGIN PRIVATE KEY-----\n';
       for (let i = 0; i < base64Data.length; i += 64) {
-          formattedKey += base64Data.substring(i, i + 64) + '\n';
+        formattedKey += base64Data.substring(i, i + 64) + '\n';
       }
       formattedKey += '-----END PRIVATE KEY-----';
       privateKey = formattedKey;
     } else {
       console.error(`[DEBUG Apple] Invalid key prefix: ${privateKey.substring(0, 30)}...`);
-      throw new Error("APPLE_PRIVATE_KEY format is invalid (missing BEGIN header). Ensure the .p8 file exists or content is correct.");
+      throw new Error(
+        'APPLE_PRIVATE_KEY format is invalid (missing BEGIN header). Ensure the .p8 file exists or content is correct.'
+      );
     }
 
     let finalIdToken = bodyIdToken;
@@ -986,7 +1100,7 @@ router.post("/apple/callback", async (req, res) => {
           keyIdentifier: keyId,
           privateKey: privateKey,
         });
-        
+
         console.log(`[DEBUG Apple] Client Secret generated successfully.`);
 
         const tokenResponse = await appleSignin.getAuthorizationToken(code, {
@@ -995,7 +1109,9 @@ router.post("/apple/callback", async (req, res) => {
           redirectUri: `${process.env.BACKEND_URL || 'http://localhost:8080'}/api/auth/apple/callback`,
         });
 
-        console.log(`[DEBUG Apple] Token Exchange successful. ID Token present: ${!!tokenResponse.id_token}`);
+        console.log(
+          `[DEBUG Apple] Token Exchange successful. ID Token present: ${!!tokenResponse.id_token}`
+        );
 
         if (tokenResponse.id_token) {
           finalIdToken = tokenResponse.id_token;
@@ -1007,7 +1123,7 @@ router.post("/apple/callback", async (req, res) => {
     }
 
     if (!finalIdToken) {
-      throw new Error("No ID Token received from Apple in body or via exchange.");
+      throw new Error('No ID Token received from Apple in body or via exchange.');
     }
 
     // 2. Verify the ID Token (either from body or from exchange)
@@ -1031,31 +1147,34 @@ router.post("/apple/callback", async (req, res) => {
       providerId,
       email: email,
       name: name || email.split('@')[0],
-      picture: `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'Apple User')}&background=000&color=fff`
+      picture: `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'Apple User')}&background=000&color=fff`,
     };
 
     return handleSocialUser(profile, req, res);
-
   } catch (err) {
     console.error(`[Apple Auth Overall Error]:`, err.message);
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-    return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent("Apple login failed: " + err.message)}`);
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    return res.redirect(
+      `${frontendUrl}/login?error=${encodeURIComponent('Apple login failed: ' + err.message)}`
+    );
   }
 });
 
 // POST /apple — called by native iOS app using Apple ID token
-router.post("/apple", async (req, res) => {
+router.post('/apple', async (req, res) => {
   const { identityToken, user: providerId, email: bodyEmail, name: bodyName } = req.body;
-  console.log(`[APPLE SIGNIN MOBILE] Received auth request. IdentityToken: ${identityToken ? 'Present' : 'Missing'}, ProviderId: ${providerId}`);
+  console.log(
+    `[APPLE SIGNIN MOBILE] Received auth request. IdentityToken: ${identityToken ? 'Present' : 'Missing'}, ProviderId: ${providerId}`
+  );
 
   try {
     if (!identityToken) {
-      return res.status(400).json({ error: "Identity Token is required for Apple Sign In" });
+      return res.status(400).json({ error: 'Identity Token is required for Apple Sign In' });
     }
 
     const clientId = process.env.APPLE_CLIENT_ID;
     const bundleId = process.env.APPLE_BUNDLE_ID;
-    
+
     // Verify ID Token with either Services ID (Web) or Bundle ID (Mobile) or Expo Go
     const verifiedToken = await appleSignin.verifyIdToken(identityToken, {
       audience: [bundleId, clientId, 'host.exp.Exponent'].filter(Boolean),
@@ -1067,7 +1186,7 @@ router.post("/apple", async (req, res) => {
     const email = tokenEmail || bodyEmail;
 
     if (!email) {
-      return res.status(400).json({ error: "Email could not be verified from Apple ID Token" });
+      return res.status(400).json({ error: 'Email could not be verified from Apple ID Token' });
     }
 
     const profile = {
@@ -1075,7 +1194,7 @@ router.post("/apple", async (req, res) => {
       providerId: finalProviderId,
       email,
       name: bodyName || email.split('@')[0],
-      picture: `https://ui-avatars.com/api/?name=${encodeURIComponent(bodyName || 'Apple User')}&background=000&color=fff`
+      picture: `https://ui-avatars.com/api/?name=${encodeURIComponent(bodyName || 'Apple User')}&background=000&color=fff`,
     };
 
     console.log(`[APPLE SIGNIN MOBILE] Token verified successfully. Email: ${email}, sub: ${sub}`);
@@ -1086,18 +1205,18 @@ router.post("/apple", async (req, res) => {
   }
 });
 
-router.get("/twitter", (req, res) => {
+router.get('/twitter', (req, res) => {
   const { email } = req.query;
   res.send(devLoginTemplate('Twitter', email));
 });
 
-router.get("/linkedin", (req, res) => {
+router.get('/linkedin', (req, res) => {
   const { email } = req.query;
   res.send(devLoginTemplate('LinkedIn', email));
 });
 
 // --- Unified Callback Handler ---
-router.get("/:provider/callback", async (req, res) => {
+router.get('/:provider/callback', async (req, res) => {
   const { provider } = req.params;
   const { code, email: simEmail } = req.query;
 
@@ -1111,7 +1230,7 @@ router.get("/:provider/callback", async (req, res) => {
         providerId: 'sim_' + Date.now(),
         name: simEmail ? simEmail.split('@')[0].toUpperCase() : 'SIM USER',
         email: simEmail,
-        picture: `https://ui-avatars.com/api/?name=${encodeURIComponent(simEmail)}&background=random`
+        picture: `https://ui-avatars.com/api/?name=${encodeURIComponent(simEmail)}&background=random`,
       };
     }
     // 2. Real OAuth Handshake
@@ -1121,96 +1240,107 @@ router.get("/:provider/callback", async (req, res) => {
       else if (provider === 'facebook') profile = await fetchFacebookProfile(code);
       else if (provider === 'microsoft') {
         // Microsoft logic placeholder - similar to others
-        profile = { provider, providerId: 'ms_' + Date.now(), email: req.query.email || 'ms@test.com', name: 'MS User' };
-      }
-      else throw new Error(`Handshake not implemented for ${provider}`);
+        profile = {
+          provider,
+          providerId: 'ms_' + Date.now(),
+          email: req.query.email || 'ms@test.com',
+          name: 'MS User',
+        };
+      } else throw new Error(`Handshake not implemented for ${provider}`);
     } else {
-      throw new Error("Missing authorization code");
+      throw new Error('Missing authorization code');
     }
 
-    if (!profile) throw new Error("Could not retrieve user profile from provider");
+    if (!profile) throw new Error('Could not retrieve user profile from provider');
 
     // 3. Process User in DB & Redirect
     return handleSocialUser(profile, req, res);
-
   } catch (err) {
     console.error(`[Callback Error] ${provider}:`, err.message);
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
     return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(err.message)}`);
   }
 });
 
 // Duplicate Google POST route removed to prevent overriding verified auth flow
 
-router.post("/social-login", async (req, res) => {
+router.post('/social-login', async (req, res) => {
   const { email, name, picture, provider, providerId } = req.body;
   if (!provider || !providerId) {
-    return res.status(400).json({ error: "Provider info is missing" });
+    return res.status(400).json({ error: 'Provider info is missing' });
   }
   return handleSocialUser({ email, name, picture, provider, providerId }, req, res, false);
 });
 
-
 // MICROSOFT / OUTLOOK LOGIN SKELETON
-router.get("/microsoft", (req, res) => {
+router.get('/microsoft', (req, res) => {
   const clientId = process.env.MICROSOFT_CLIENT_ID;
   if (!clientId) {
-    return res.status(400).json({ error: "Microsoft Login not configured. Please add MICROSOFT_CLIENT_ID to .env" });
+    return res
+      .status(400)
+      .json({ error: 'Microsoft Login not configured. Please add MICROSOFT_CLIENT_ID to .env' });
   }
-  const redirectUri = encodeURIComponent(`${process.env.BACKEND_URL || 'http://localhost:8080'}/api/auth/microsoft/callback`);
-  res.redirect(`https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=${clientId}&response_type=code&redirect_uri=${redirectUri}&response_mode=query&scope=openid%20profile%20email`);
+  const redirectUri = encodeURIComponent(
+    `${process.env.BACKEND_URL || 'http://localhost:8080'}/api/auth/microsoft/callback`
+  );
+  res.redirect(
+    `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=${clientId}&response_type=code&redirect_uri=${redirectUri}&response_mode=query&scope=openid%20profile%20email`
+  );
 });
 
-router.get("/microsoft/callback", async (req, res) => {
-  const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-  res.redirect(`${frontendUrl}/login?error=${encodeURIComponent("Microsoft Login is currently in beta. Please use Google Login for now.")}`);
+router.get('/microsoft/callback', async (req, res) => {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+  res.redirect(
+    `${frontendUrl}/login?error=${encodeURIComponent('Microsoft Login is currently in beta. Please use Google Login for now.')}`
+  );
 });
 
 // SYNC PROFILE (MANUAL TRIGGER)
-router.get("/sync-profile", verifyToken, async (req, res) => {
+router.get('/sync-profile', verifyToken, async (req, res) => {
   try {
     const user = await UserModel.findById(req.user.id);
-    if (!user) return res.status(404).json({ error: "User not found" });
+    if (!user) return res.status(404).json({ error: 'User not found' });
 
     const newAvatar = await getSmartAvatar(user.email, user.name);
     if (newAvatar && !isGeneratedAvatar(newAvatar)) {
       user.avatar = newAvatar;
       await user.save();
-      return res.status(200).json({ message: "Profile synchronized successfully!", avatar: user.avatar });
+      return res
+        .status(200)
+        .json({ message: 'Profile synchronized successfully!', avatar: user.avatar });
     }
-    
-    res.status(200).json({ message: "No new photo found. Please ensure your social profile is public or log in with Google.", avatar: user.avatar });
+
+    res.status(200).json({
+      message:
+        'No new photo found. Please ensure your social profile is public or log in with Google.',
+      avatar: user.avatar,
+    });
   } catch (err) {
-    res.status(500).json({ error: "Failed to sync profile" });
+    res.status(500).json({ error: 'Failed to sync profile' });
   }
 });
 
 // ====================== FORGOT PASSWORD (OTP) =======================
-router.post("/forgot-password", async (req, res) => {
+router.post('/forgot-password', async (req, res) => {
   try {
     const { email } = req.body;
 
-    // DB Down Fallback
+    // Fail-closed: Reject password reset request when database is unavailable.
     if (mongoose.connection.readyState !== 1) {
-      const logMsg = `[${new Date().toISOString()}] [DB DOWN] Attempting OTP send anyway for ${email}\n`;
-      fs.appendFileSync("auth_debug.log", logMsg);
-      console.log("[DB] MongoDB unreachable. Attempting to send OTP anyway for demo purposes.");
-
-      // We skip DB saving, but we can still try to send the email
-      try {
-        const otpCode = generateOTP();
-        await sendResetPasswordOTP(email, "User", otpCode);
-        return res.status(200).json({ message: `OTP Sent Successfully (Demo Mode - OTP is ${otpCode})` });
-      } catch (err) {
-        return res.status(200).json({ message: "DB Down & Email Failed" });
-      }
+      console.error('[AUTH] Forgot-password rejected: database unavailable.');
+      return res.status(503).json({
+        error: 'Service temporarily unavailable. Please try again later.',
+      });
     }
 
     const user = await UserModel.findOne({ email });
 
     if (!user) {
-      fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] User not found: ${email}\n`);
-      return res.status(404).json({ error: "User not found with this email" });
+      fs.appendFileSync(
+        'auth_debug.log',
+        `[${new Date().toISOString()}] User not found: ${email}\n`
+      );
+      return res.status(404).json({ error: 'User not found with this email' });
     }
 
     // Generate 6-digit OTP
@@ -1223,36 +1353,46 @@ router.post("/forgot-password", async (req, res) => {
 
     await user.save();
 
-    fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] Sending OTP ${otpCode} to ${email}\n`);
+    fs.appendFileSync(
+      'auth_debug.log',
+      `[${new Date().toISOString()}] Sending OTP ${otpCode} to ${email}\n`
+    );
 
     try {
       await sendResetPasswordOTP(user.email, user.name, otpCode);
-      res.status(200).json({ message: "OTP Sent Successfully to your email. Check your inbox." });
+      res.status(200).json({ message: 'OTP Sent Successfully to your email. Check your inbox.' });
     } catch (err) {
-      fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] Email Error: ${err.message}\n`);
+      fs.appendFileSync(
+        'auth_debug.log',
+        `[${new Date().toISOString()}] Email Error: ${err.message}\n`
+      );
       user.resetPasswordToken = undefined;
       user.resetPasswordExpires = undefined;
       await user.save();
-      console.error("Email Error:", err);
-      res.status(500).json({ error: "Email could not be sent" });
+      console.error('Email Error:', err);
+      res.status(500).json({ error: 'Email could not be sent' });
     }
   } catch (err) {
-    console.error("Forgot Password Error:", err);
-    res.status(500).json({ error: "Server error during forgot password" });
+    console.error('Forgot Password Error:', err);
+    res.status(500).json({ error: 'Server error during forgot password' });
   }
 });
 
 // ====================== RESET PASSWORD WITH OTP =======================
-router.post("/reset-password-otp", async (req, res) => {
+router.post('/reset-password-otp', async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body;
-    fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] Reset attempt: ${email}, OTP: ${otp}\n`);
+    fs.appendFileSync(
+      'auth_debug.log',
+      `[${new Date().toISOString()}] Reset attempt: ${email}, OTP: ${otp}\n`
+    );
 
-    // DB Down Fallback
+    // Fail-closed: Reject password reset when database is unavailable.
     if (mongoose.connection.readyState !== 1) {
-      fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] Reset Demo Success: ${email}\n`);
-      console.log("[DB] MongoDB unreachable. Simulating password reset for demo mode.");
-      return res.status(200).json({ message: "Password updated successfully (Demo Mode)" });
+      console.error('[AUTH] Password reset rejected: database unavailable.');
+      return res.status(503).json({
+        error: 'Service temporarily unavailable. Please try again later.',
+      });
     }
 
     const user = await UserModel.findOne({
@@ -1262,8 +1402,11 @@ router.post("/reset-password-otp", async (req, res) => {
     });
 
     if (!user) {
-      fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] Reset Failed: Invalid/Expired OTP for ${email}\n`);
-      return res.status(400).json({ error: "Invalid or expired OTP" });
+      fs.appendFileSync(
+        'auth_debug.log',
+        `[${new Date().toISOString()}] Reset Failed: Invalid/Expired OTP for ${email}\n`
+      );
+      return res.status(400).json({ error: 'Invalid or expired OTP' });
     }
 
     // Hash new password
@@ -1275,39 +1418,44 @@ router.post("/reset-password-otp", async (req, res) => {
     user.resetPasswordExpires = undefined;
 
     await user.save();
-    fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] Reset Success: ${email}\n`);
+    fs.appendFileSync('auth_debug.log', `[${new Date().toISOString()}] Reset Success: ${email}\n`);
 
     await sendPasswordChangeSuccessEmail(user.email, user.name);
 
-    res.status(200).json({ message: "Password updated successfully" });
+    res.status(200).json({ message: 'Password updated successfully' });
   } catch (err) {
-    fs.appendFileSync("auth_debug.log", `[${new Date().toISOString()}] Reset Crash: ${err.message}\n`);
-    console.error("Reset Password Error:", err);
-    res.status(500).json({ error: "Server error during password reset" });
+    fs.appendFileSync(
+      'auth_debug.log',
+      `[${new Date().toISOString()}] Reset Crash: ${err.message}\n`
+    );
+    console.error('Reset Password Error:', err);
+    res.status(500).json({ error: 'Server error during password reset' });
   }
 });
 
 // ====================== CHANGE PASSWORD (LOGGED IN) =======================
-router.post("/reset-password-email", async (req, res) => {
+router.post('/reset-password-email', async (req, res) => {
   try {
     const { email, currentPassword, newPassword } = req.body;
 
-    // DB Down Fallback
+    // Fail-closed: Reject password change when database is unavailable.
     if (mongoose.connection.readyState !== 1) {
-      console.log("[DB] MongoDB unreachable. Simulating password change success for demo mode.");
-      return res.status(200).json({ message: "Password updated successfully (Demo Mode)" });
+      console.error('[AUTH] Password change rejected: database unavailable.');
+      return res.status(503).json({
+        error: 'Service temporarily unavailable. Please try again later.',
+      });
     }
 
     // Find user
     const user = await UserModel.findOne({ email });
     if (!user) {
-      return res.status(404).json({ error: "User not found" });
+      return res.status(404).json({ error: 'User not found' });
     }
 
     // Verify current password
     const isCorrect = await bcrypt.compare(currentPassword, user.password);
     if (!isCorrect) {
-      return res.status(401).json({ error: "Incorrect current password" });
+      return res.status(401).json({ error: 'Incorrect current password' });
     }
 
     // Hash new password
@@ -1319,22 +1467,18 @@ router.post("/reset-password-email", async (req, res) => {
     // Send notification email
     await sendPasswordChangeSuccessEmail(user.email, user.name);
 
-    res.status(200).json({ message: "Password updated successfully" });
-
+    res.status(200).json({ message: 'Password updated successfully' });
   } catch (err) {
-    console.error("Change Password Error:", err);
-    res.status(500).json({ error: "Server error during password update" });
+    console.error('Change Password Error:', err);
+    res.status(500).json({ error: 'Server error during password update' });
   }
 });
 
 // ====================== RESET PASSWORD =======================
-router.post("/reset-password/:token", async (req, res) => {
+router.post('/reset-password/:token', async (req, res) => {
   try {
     const { password, confirmPassword } = req.body;
-    const resetPasswordToken = crypto
-      .createHash("sha256")
-      .update(req.params.token)
-      .digest("hex");
+    const resetPasswordToken = crypto.createHash('sha256').update(req.params.token).digest('hex');
 
     const user = await UserModel.findOne({
       resetPasswordToken,
@@ -1342,14 +1486,13 @@ router.post("/reset-password/:token", async (req, res) => {
     });
 
     if (!user) {
-      return res.status(400).json({ error: "Invalid or expired token" });
+      return res.status(400).json({ error: 'Invalid or expired token' });
     }
 
     // Check if passwords match (optional, can be done in frontend too but good to verify)
     if (password !== confirmPassword) {
-      return res.status(400).json({ error: "Passwords do not match" });
+      return res.status(400).json({ error: 'Passwords do not match' });
     }
-
 
     // Hash new password
     const salt = await bcrypt.genSalt(10);
@@ -1361,26 +1504,25 @@ router.post("/reset-password/:token", async (req, res) => {
 
     await user.save();
 
-    res.status(200).json({ message: "Password Updated Successfully" });
-
+    res.status(200).json({ message: 'Password Updated Successfully' });
   } catch (err) {
-    console.error("Reset Password Error:", err);
-    res.status(500).json({ error: "Server error during reset password" });
+    console.error('Reset Password Error:', err);
+    res.status(500).json({ error: 'Server error during reset password' });
   }
 });
 
 // ====================== RESEND VERIFICATION CODE =======================
-router.post("/resend-code", async (req, res) => {
+router.post('/resend-code', async (req, res) => {
   try {
     const { email } = req.body;
     const user = await UserModel.findOne({ email });
 
     if (!user) {
-      return res.status(404).json({ error: "User not found" });
+      return res.status(404).json({ error: 'User not found' });
     }
 
     if (user.isVerified) {
-      return res.status(400).json({ message: "User is already verified" });
+      return res.status(400).json({ message: 'User is already verified' });
     }
 
     const verificationCode = generateOTP();
@@ -1389,11 +1531,10 @@ router.post("/resend-code", async (req, res) => {
 
     await sendVerificationEmail(user.email, user.name, verificationCode);
 
-    res.status(200).json({ message: "Verification code resent successfully" });
-
+    res.status(200).json({ message: 'Verification code resent successfully' });
   } catch (err) {
-    console.error("Resend Code Error:", err);
-    res.status(500).json({ error: "Server error during resend code" });
+    console.error('Resend Code Error:', err);
+    res.status(500).json({ error: 'Server error during resend code' });
   }
 });
 

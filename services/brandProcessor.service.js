@@ -15,33 +15,43 @@ import { extractBrandMetadata } from '../utils/brandScraper.js';
 /**
  * 1. Website Scraper
  */
-export const scrapeWebsite = async (url) => {
+export const scrapeWebsite = async url => {
   try {
     if (!url) return null;
     const formattedUrl = url.startsWith('http') ? url : `https://${url}`;
 
     const { data: html } = await axios.get(formattedUrl, {
       timeout: 10000,
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36' }
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+      },
     });
 
     const $ = cheerio.load(html);
 
     const findFavicon = () => {
-      let icon = $('link[rel="icon"]').attr('href') || 
-                 $('link[rel="shortcut icon"]').attr('href') || 
-                 $('link[rel="apple-touch-icon"]').attr('href');
+      let icon =
+        $('link[rel="icon"]').attr('href') ||
+        $('link[rel="shortcut icon"]').attr('href') ||
+        $('link[rel="apple-touch-icon"]').attr('href');
       if (!icon) icon = '/favicon.ico';
       return icon;
     };
 
     const metadata = {
       title: $('title').text() || $('meta[property="og:title"]').attr('content'),
-      description: $('meta[name="description"]').attr('content') || $('meta[property="og:description"]').attr('content'),
-      logo: $('meta[property="og:image"]').attr('content') || $('link[rel="apple-touch-icon"]').attr('href'),
+      description:
+        $('meta[name="description"]').attr('content') ||
+        $('meta[property="og:description"]').attr('content'),
+      logo:
+        $('meta[property="og:image"]').attr('content') ||
+        $('link[rel="apple-touch-icon"]').attr('href'),
       favicon: findFavicon(),
-      themeColor: $('meta[name="theme-color"]').attr('content') || $('meta[name="msapplication-TileColor"]').attr('content'),
-      bodyText: $('p').text().substring(0, 3000), 
+      themeColor:
+        $('meta[name="theme-color"]').attr('content') ||
+        $('meta[name="msapplication-TileColor"]').attr('content'),
+      bodyText: $('p').text().substring(0, 3000),
     };
 
     const baseUrl = new URL(formattedUrl);
@@ -65,14 +75,14 @@ export const scrapeWebsite = async (url) => {
 /**
  * 2. Logo Color Extraction
  */
-export const extractColorsFromLogo = async (buffer) => {
+export const extractColorsFromLogo = async buffer => {
   try {
     if (!buffer || buffer.length === 0) return [];
-    
+
     const palette = await Vibrant.from(buffer).getPalette();
     const colors = [];
 
-    const isValid = (hex) => {
+    const isValid = hex => {
       if (!hex) return false;
       const r = parseInt(hex.slice(1, 3), 16);
       const g = parseInt(hex.slice(3, 5), 16);
@@ -83,15 +93,16 @@ export const extractColorsFromLogo = async (buffer) => {
       // Also skip gray-scale if possible (low saturation)
       const max = Math.max(r, g, b);
       const min = Math.min(r, g, b);
-      if (max - min < 15) return false; 
+      if (max - min < 15) return false;
       return true;
     };
 
     if (palette.Vibrant && isValid(palette.Vibrant.hex)) colors.push(palette.Vibrant.hex);
-    if (palette.DarkVibrant && isValid(palette.DarkVibrant.hex)) colors.push(palette.DarkVibrant.hex);
+    if (palette.DarkVibrant && isValid(palette.DarkVibrant.hex))
+      colors.push(palette.DarkVibrant.hex);
     // Muted and LightVibrant are intentionally excluded as they often introduce hallucinated/noise colors from image compression or backgrounds.
 
-    return [...new Set(colors)]; 
+    return [...new Set(colors)];
   } catch (error) {
     if (error.message.includes('Unsupported MIME type')) {
       logger.warn(`[Vibrant] Skipping color extraction: ${error.message}`);
@@ -113,14 +124,18 @@ export const parseBrandDocument = async (buffer, mimeType) => {
       return '';
     }
 
-    console.log(`[DocParser] 📄 Parsing document | MIME: ${mimeType} | Buffer: ${buffer.length} bytes`);
+    console.log(
+      `[DocParser] 📄 Parsing document | MIME: ${mimeType} | Buffer: ${buffer.length} bytes`
+    );
 
     // Specialized PDF handle
     if (mimeType.includes('pdf')) {
       console.log('[DocParser] 🔍 Detected PDF format — using pdf-parse...');
       const data = await pdfParse(buffer);
       const text = data.text || '';
-      console.log(`[DocParser] ✅ PDF parsed successfully | Pages: ${data.numpages || 'N/A'} | Chars extracted: ${text.length} | Time: ${Date.now() - parseStart}ms`);
+      console.log(
+        `[DocParser] ✅ PDF parsed successfully | Pages: ${data.numpages || 'N/A'} | Chars extracted: ${text.length} | Time: ${Date.now() - parseStart}ms`
+      );
       return text;
     }
 
@@ -144,7 +159,9 @@ export const parseBrandDocument = async (buffer, mimeType) => {
     ) {
       console.log(`[DocParser] 🔍 Detected Office format — using officeparser...`);
       const text = await officeparser.parseOfficeAsync(buffer);
-      console.log(`[DocParser] ✅ Office doc parsed | Chars extracted: ${text?.length || 0} | Time: ${Date.now() - parseStart}ms`);
+      console.log(
+        `[DocParser] ✅ Office doc parsed | Chars extracted: ${text?.length || 0} | Time: ${Date.now() - parseStart}ms`
+      );
       return text;
     }
 
@@ -167,7 +184,7 @@ export const processBrandIdentity = async ({
   pdfMimeType,
   manualDescription,
   tone,
-  ctaStyle
+  ctaStyle,
 }) => {
   try {
     console.log(`[Stage 1] Core Normalization Start for: ${brandName || 'Untitled'}`);
@@ -182,7 +199,7 @@ export const processBrandIdentity = async ({
       brand_values: [],
       color_palette: [],
       platform_focus: ['instagram', 'linkedin', 'twitter'],
-      content_goals: ['engagement', 'awareness', 'conversion']
+      content_goals: ['engagement', 'awareness', 'conversion'],
     };
 
     let rawKnowledgeBase = '';
@@ -190,23 +207,32 @@ export const processBrandIdentity = async ({
     // Parallel processing (Advanced Scraper handles all visual/textual discovery)
     console.log(`[Stage 1] Triggering parallel insights extraction...`);
 
-    const pdfBuffers = Array.isArray(pdfBuffer) ? pdfBuffer : (pdfBuffer ? [pdfBuffer] : []);
+    const pdfBuffers = Array.isArray(pdfBuffer) ? pdfBuffer : pdfBuffer ? [pdfBuffer] : [];
 
     console.log('\n' + '─'.repeat(50));
     console.log(`[Stage 1] 📂 Document Pipeline`);
     console.log(`[Stage 1]    Docs to parse : ${pdfBuffers.length}`);
     console.log(`[Stage 1]    Website URL   : ${websiteUrl || 'None'}`);
-    console.log(`[Stage 1]    Manual notes  : ${manualDescription ? manualDescription.length + ' chars' : 'None'}`);
+    console.log(
+      `[Stage 1]    Manual notes  : ${manualDescription ? manualDescription.length + ' chars' : 'None'}`
+    );
     console.log('─'.repeat(50));
 
     const [docTexts, advancedWebData] = await Promise.all([
       pdfBuffers.length > 0
-        ? Promise.all(pdfBuffers.map((buf, idx) => {
-            console.log(`[Stage 1] 📄 Parsing doc ${idx + 1}/${pdfBuffers.length} (${buf.length} bytes)...`);
-            return parseBrandDocument(buf, pdfMimeType || 'application/pdf');
-          }))
+        ? Promise.all(
+            pdfBuffers.map((buf, idx) => {
+              console.log(
+                `[Stage 1] 📄 Parsing doc ${idx + 1}/${pdfBuffers.length} (${buf.length} bytes)...`
+              );
+              return parseBrandDocument(buf, pdfMimeType || 'application/pdf');
+            })
+          )
         : Promise.resolve([]),
-      websiteUrl ? (console.log(`[Stage 1] 🌐 Fetching web metadata for: ${websiteUrl}`), extractBrandMetadata(websiteUrl)) : Promise.resolve(null)
+      websiteUrl
+        ? (console.log(`[Stage 1] 🌐 Fetching web metadata for: ${websiteUrl}`),
+          extractBrandMetadata(websiteUrl))
+        : Promise.resolve(null),
     ]);
 
     // Handle Logo Color Extraction (Uploaded OR Discovered)
@@ -225,16 +251,20 @@ export const processBrandIdentity = async ({
         console.warn(`[Stage 1] Failed to fetch web logo for color extraction: ${err.message}`);
       }
     }
-    
+
     const docText = docTexts.filter(Boolean).join('\n---\n');
     const logoColors = finalColors;
 
     console.log(`\n[Stage 1] 📊 Parsing Summary:`);
     docTexts.forEach((t, i) => {
-      console.log(`[Stage 1]    Doc ${i + 1}: ${t ? t.length + ' chars extracted' : '⚠️  Empty / unreadable'}`);
+      console.log(
+        `[Stage 1]    Doc ${i + 1}: ${t ? t.length + ' chars extracted' : '⚠️  Empty / unreadable'}`
+      );
     });
     console.log(`[Stage 1]    Combined doc text  : ${docText.length} chars`);
-    console.log(`[Stage 1]    Web data fetched   : ${advancedWebData ? 'Yes — ' + (advancedWebData.brandName || 'name unknown') : 'No'}`);
+    console.log(
+      `[Stage 1]    Web data fetched   : ${advancedWebData ? 'Yes — ' + (advancedWebData.brandName || 'name unknown') : 'No'}`
+    );
     console.log(`[Stage 1]    Brand colors found : ${logoColors.length}`);
     console.log('─'.repeat(50));
 
@@ -256,7 +286,7 @@ export const processBrandIdentity = async ({
 
     // 2. Resolve Base Colors (Priority: Logo Extraction > Advanced Web Colors > Theme Color > AI Extraction)
     let baseColors = logoColors || [];
-    
+
     // Use colors from advanced scraper if available
     if (baseColors.length === 0 && advancedWebData?.brandColors?.length > 0) {
       baseColors = advancedWebData.brandColors;
@@ -265,11 +295,16 @@ export const processBrandIdentity = async ({
     // If no manual logo buffer, but we found a logo URL on the site, try to extract colors from it
     if (baseColors.length === 0 && webData?.logo) {
       try {
-        const logoRes = await axios.get(webData.logo, { responseType: 'arraybuffer', timeout: 5000 });
+        const logoRes = await axios.get(webData.logo, {
+          responseType: 'arraybuffer',
+          timeout: 5000,
+        });
         const colors = await extractColorsFromLogo(Buffer.from(logoRes.data));
         if (colors.length > 0) baseColors = colors;
       } catch (e) {
-        logger.warn(`[Stage 1] Failed to extract colors from scraped logo ${webData.logo}: ${e.message}`);
+        logger.warn(
+          `[Stage 1] Failed to extract colors from scraped logo ${webData.logo}: ${e.message}`
+        );
       }
     }
 
@@ -282,7 +317,8 @@ export const processBrandIdentity = async ({
 
     // 3. Resolve Company Name (Priority: Manual > Advanced Scraper > Basic Title)
     if (!structuredIdentity.brand_name) {
-      structuredIdentity.brand_name = advancedWebData?.brandName || webData?.title?.split(/\s*[\|–—\-]\s*/)[0]?.trim() || '';
+      structuredIdentity.brand_name =
+        advancedWebData?.brandName || webData?.title?.split(/\s*[\|–—\-]\s*/)[0]?.trim() || '';
     }
 
     // AI ENRICHMENT (Vertex AI) - STAGE 1 NORMALIZATION
@@ -336,8 +372,10 @@ export const processBrandIdentity = async ({
       structuredIdentity.products_services = enriched.products_services || [];
       structuredIdentity.brand_values = enriched.brand_values || [];
       structuredIdentity.content_angles = enriched.content_angles || [];
-      structuredIdentity.platform_focus = enriched.platform_focus || structuredIdentity.platform_focus;
-      structuredIdentity.posting_frequency = enriched.posting_frequency || structuredIdentity.posting_frequency;
+      structuredIdentity.platform_focus =
+        enriched.platform_focus || structuredIdentity.platform_focus;
+      structuredIdentity.posting_frequency =
+        enriched.posting_frequency || structuredIdentity.posting_frequency;
       structuredIdentity.goal = enriched.goal || structuredIdentity.goal;
 
       // IMPORTANT: We use the AI's filtered color palette because the raw extracted colors often contain noise/artifacts.
@@ -345,7 +383,9 @@ export const processBrandIdentity = async ({
         structuredIdentity.color_palette = enriched.color_palette;
         console.log(`[Stage 1] Using AI-refined colors: ${enriched.color_palette.join(', ')}`);
       } else {
-        console.log(`[Stage 1] Keeping raw extracted colors (AI returned none): ${structuredIdentity.color_palette.join(', ')}`);
+        console.log(
+          `[Stage 1] Keeping raw extracted colors (AI returned none): ${structuredIdentity.color_palette.join(', ')}`
+        );
       }
     } catch (aiErr) {
       logger.warn(`[Stage 1] AI Enrichment failed: ${aiErr.message}`);
@@ -354,11 +394,12 @@ export const processBrandIdentity = async ({
     return {
       structuredIdentity: {
         ...structuredIdentity,
-        logo_url: advancedWebData?.logoUrl || advancedWebData?.logo || advancedWebData?.faviconUrl || ''
+        logo_url:
+          advancedWebData?.logoUrl || advancedWebData?.logo || advancedWebData?.faviconUrl || '',
       },
       rawKnowledgeBase,
       webData: advancedWebData,
-      advancedMetadata: advancedWebData
+      advancedMetadata: advancedWebData,
     };
   } catch (error) {
     logger.error(`[Stage 1] Fatal normalization error: ${error.message}`);

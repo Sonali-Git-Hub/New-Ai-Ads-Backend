@@ -14,39 +14,39 @@ logger.info(`[Cloudinary Config] API Key: ${apiKey ? 'Set' : 'Missing'}`);
 logger.info(`[Cloudinary Config] API Secret: ${apiSecret ? 'Set' : 'Missing'}`);
 
 cloudinary.config({
-    cloud_name: cloudName,
-    api_key: apiKey,
-    api_secret: apiSecret
+  cloud_name: cloudName,
+  api_key: apiKey,
+  api_secret: apiSecret,
 });
 
 // Configure Multer Storage (Memory Storage for processing buffer)
 const storage = multer.memoryStorage();
 
 export const upload = multer({
-    storage: storage,
-    limits: { fileSize: 50 * 1024 * 1024 } // 50 MB limit
+  storage: storage,
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB limit
 });
 
 export const uploadToCloudinary = (fileBuffer, options = {}) => {
-    return new Promise((resolve, reject) => {
-        const uploadStream = cloudinary.uploader.upload_stream(
-            {
-                folder: 'aibase_uploads',
-                resource_type: 'auto',
-                ...options
-            },
-            (error, result) => {
-                if (error) {
-                    logger.error(`[Cloudinary Stream Error]: ${JSON.stringify(error)}`);
-                    return reject(error);
-                }
-                resolve(result);
-            }
-        );
-        const bufferStream = new stream.PassThrough();
-        bufferStream.end(fileBuffer);
-        bufferStream.pipe(uploadStream);
-    });
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'aibase_uploads',
+        resource_type: 'auto',
+        ...options,
+      },
+      (error, result) => {
+        if (error) {
+          logger.error(`[Cloudinary Stream Error]: ${JSON.stringify(error)}`);
+          return reject(error);
+        }
+        resolve(result);
+      }
+    );
+    const bufferStream = new stream.PassThrough();
+    bufferStream.end(fileBuffer);
+    bufferStream.pipe(uploadStream);
+  });
 };
 
 export default { cloudinary, upload, uploadToCloudinary };

@@ -24,10 +24,13 @@ const router = express.Router();
 // ─── Shared SSO secret (must match AIMALL backend's SSO_SECRET) ─────────────────
 const getSsoSecret = () => {
   const secret = process.env.SSO_SECRET || process.env.JWT_SECRET;
-  if (!secret || secret === 'fallback_secret') {
-    console.warn('[SSO] WARNING: SSO_SECRET not set! Using insecure fallback.');
+  if (!secret) {
+    console.error(
+      '[SSO] ERROR: Neither SSO_SECRET nor JWT_SECRET environment variables are defined!'
+    );
+    throw new Error('SSO secret configuration is missing');
   }
-  return secret || 'sso_fallback_secret_CHANGE_ME';
+  return secret;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -41,11 +44,15 @@ router.post('/generate', async (req, res) => {
     return res.status(401).json({ error: 'Not authenticated' });
   }
 
-  const sessionToken = authHeader.slice(7);
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) {
+    console.error('[SSO] ERROR: JWT_SECRET environment variable is missing.');
+    return res.status(500).json({ error: 'Internal server configuration error' });
+  }
 
   let sessionPayload;
   try {
-    sessionPayload = jwt.verify(sessionToken, process.env.JWT_SECRET || 'fallback_secret');
+    sessionPayload = jwt.verify(sessionToken, jwtSecret);
   } catch (err) {
     return res.status(401).json({ error: 'Invalid or expired session token' });
   }
@@ -97,7 +104,9 @@ router.post('/handoff', async (req, res) => {
     });
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
-      return res.status(401).json({ error: 'SSO token has expired. Please click the toggle again.' });
+      return res
+        .status(401)
+        .json({ error: 'SSO token has expired. Please click the toggle again.' });
     }
     console.warn(`[SSO] Invalid handoff token from "${from}": ${err.message}`);
     return res.status(401).json({ error: 'Invalid SSO token', details: err.message });
@@ -122,7 +131,9 @@ router.post('/handoff', async (req, res) => {
         password: hashedPassword,
         isVerified: true,
       });
-      welcomeEmail(user.name, user.email).catch(err => console.error("SSO welcome email error:", err));
+      welcomeEmail(user.name, user.email).catch(err =>
+        console.error('SSO welcome email error:', err)
+      );
     } else {
       user.lastLogin = new Date();
       await user.save();

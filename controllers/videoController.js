@@ -23,7 +23,10 @@ try {
     storageOptions.keyFilename = credPath;
   }
   storage = new Storage(storageOptions);
-  logger.info('[GCS] Storage initialized' + (credPath ? ` with key file: ${credPath}` : ' with ADC (App Engine service account in prod)'));
+  logger.info(
+    '[GCS] Storage initialized' +
+      (credPath ? ` with key file: ${credPath}` : ' with ADC (App Engine service account in prod)')
+  );
 } catch (err) {
   logger.warn(`[GCS] Failed to initialize Google Cloud Storage: ${err.message}`);
 }
@@ -47,32 +50,38 @@ export const generateVideo = async (req, res) => {
     let imageGcsUri = null;
     let imageMimeType = null;
     if (imageFile) {
-        // Upload source image to aisa_objects/video_inputs for Veo
-        const ext = imageFile.originalname.split('.').pop() || 'png';
-        const gcsResult = await uploadToGCS(imageFile.buffer, {
-            folder: 'video_inputs',
-            filename: gcsFilename(`veo_input_${uuidv4()}`, ext),
-            mimeType: imageFile.mimetype,
-            isPublic: false,   // Keep private — only Vertex AI reads it via ADC
-        });
-        imageGcsUri = `gs://aisa_objects/${gcsResult.gcsPath}`;
-        imageMimeType = imageFile.mimetype;
+      // Upload source image to aisa_objects/video_inputs for Veo
+      const ext = imageFile.originalname.split('.').pop() || 'png';
+      const gcsResult = await uploadToGCS(imageFile.buffer, {
+        folder: 'video_inputs',
+        filename: gcsFilename(`veo_input_${uuidv4()}`, ext),
+        mimeType: imageFile.mimetype,
+        isPublic: false, // Keep private — only Vertex AI reads it via ADC
+      });
+      imageGcsUri = `gs://aisa_objects/${gcsResult.gcsPath}`;
+      imageMimeType = imageFile.mimetype;
     }
 
     // 2. Execute via Pipeline
     const resolution = req.body.resolution || '1080p';
     const pipelineResult = await executeVideoPipeline(
-        prompt,
-        async (refinedPrompt, activeModel) => {
-            return await generateVideoFromPrompt(
-                refinedPrompt, duration, quality, finalAspectRatio, 
-                activeModel, resolution, imageGcsUri, imageMimeType
-            );
-        },
-        {
-            modelId: resolvedModelId,
-            enhance: true
-        }
+      prompt,
+      async (refinedPrompt, activeModel) => {
+        return await generateVideoFromPrompt(
+          refinedPrompt,
+          duration,
+          quality,
+          finalAspectRatio,
+          activeModel,
+          resolution,
+          imageGcsUri,
+          imageMimeType
+        );
+      },
+      {
+        modelId: resolvedModelId,
+        enhance: true,
+      }
     );
 
     const videoUrl = pipelineResult.url;
@@ -96,7 +105,7 @@ export const generateVideo = async (req, res) => {
         aspectRatio: finalAspectRatio,
         duration,
         modelId: pipelineResult.modelId,
-        status: 'completed'
+        status: 'completed',
       }).catch(e => logger.error(`[VIDEO DB ERROR] ${e.message}`));
     }
 
@@ -104,9 +113,8 @@ export const generateVideo = async (req, res) => {
       success: true,
       videoUrl,
       prompt: pipelineResult.finalPrompt,
-      modelUsed: pipelineResult.modelId
+      modelUsed: pipelineResult.modelId,
     });
-
   } catch (error) {
     logger.error(`[VIDEO ERROR] ${error.message}`);
     return res.status(500).json({ success: false, message: error.message });
@@ -116,10 +124,20 @@ export const generateVideo = async (req, res) => {
 // Function to generate video using Vertex AI (Veo Model) via @google/genai
 // Removed `createImpersonatedStorageClient` and `getVideoSignedUrl` as we now upload to Cloudinary
 
-
-export const generateVideoFromPrompt = async (prompt, duration, quality, aspectRatio = '16:9', selectedModelId = 'veo-3.1-fast-generate-001', resolution = '1080p', imageGcsUri = null, imageMimeType = null) => {
-  const logDebug = (msg) => {
-    try { fs.appendFileSync('debug_video.log', `${new Date().toISOString()} - ${msg}\n`); } catch (e) { }
+export const generateVideoFromPrompt = async (
+  prompt,
+  duration,
+  quality,
+  aspectRatio = '16:9',
+  selectedModelId = 'veo-3.1-fast-generate-001',
+  resolution = '1080p',
+  imageGcsUri = null,
+  imageMimeType = null
+) => {
+  const logDebug = msg => {
+    try {
+      fs.appendFileSync('debug_video.log', `${new Date().toISOString()} - ${msg}\n`);
+    } catch (e) {}
   };
 
   try {
@@ -145,14 +163,14 @@ export const generateVideoFromPrompt = async (prompt, duration, quality, aspectR
 
     // Guard against 4k failing on fast models
     if (resolution === '4k' && selectedModelId.includes('fast')) {
-      logger.warn("[VIDEO] 4K is not supported on Fast models. Falling back to 1080p.");
+      logger.warn('[VIDEO] 4K is not supported on Fast models. Falling back to 1080p.');
       resolution = '1080p';
     }
 
     // Sanitize prompt for image-to-video: Veo rejects prompts with child-related words
     // ("boy", "girl", "child", "kid", "children") unless GCP project is allowlisted.
     // Replace with neutral adult equivalents to avoid content policy rejection (code 58061214).
-    const sanitizePromptForVeo = (text) => {
+    const sanitizePromptForVeo = text => {
       return text
         .replace(/\bboy\b/gi, 'person')
         .replace(/\bgirl\b/gi, 'person')
@@ -207,11 +225,17 @@ export const generateVideoFromPrompt = async (prompt, duration, quality, aspectR
     if (operation.error) {
       logDebug(`Operation Error: ${JSON.stringify(operation.error)}`);
       logger.error(`[VIDEO] Operation Error: ${JSON.stringify(operation.error, null, 2)}`);
-      throw new Error(`Video generation failed: ${operation.error.message || 'Unknown error from Vertex AI'}`);
+      throw new Error(
+        `Video generation failed: ${operation.error.message || 'Unknown error from Vertex AI'}`
+      );
     }
 
     // 6. PROCESS SUCCESS RESPONSE
-    if (operation.response && operation.response.generatedVideos && operation.response.generatedVideos.length > 0) {
+    if (
+      operation.response &&
+      operation.response.generatedVideos &&
+      operation.response.generatedVideos.length > 0
+    ) {
       const videoUri = operation.response.generatedVideos[0].video.uri;
       logDebug(`Generation complete. URI: ${videoUri}`);
       logger.info(`[VIDEO] Generation complete. GCS URI: ${videoUri}`);
@@ -231,7 +255,9 @@ export const generateVideoFromPrompt = async (prompt, duration, quality, aspectR
       // In local dev, ADC = gcloud auth application-default login
       try {
         logDebug(`Attempting GCS SDK download via ADC (project: ${projectId})...`);
-        logger.info(`[VIDEO] Attempting GCS SDK download → aisa_objects upload... (ENV: ${process.env.NODE_ENV || 'development'})`);
+        logger.info(
+          `[VIDEO] Attempting GCS SDK download → aisa_objects upload... (ENV: ${process.env.NODE_ENV || 'development'})`
+        );
 
         // Reuse module-level storage client (already initialized with correct credentials)
         const fileRef = storage.bucket(bucketName).file(finalFileName);
@@ -239,8 +265,12 @@ export const generateVideoFromPrompt = async (prompt, duration, quality, aspectR
         // Download to memory buffer using SDK (internally uses ADC OAuth token)
         const [fileBuffer] = await fileRef.download({ timeout: 180000 });
 
-        logDebug(`GCS SDK download success (${fileBuffer.byteLength} bytes). Uploading to aisa_objects...`);
-        logger.info(`[VIDEO] Downloaded ${fileBuffer.byteLength} bytes. Uploading to aisa_objects...`);
+        logDebug(
+          `GCS SDK download success (${fileBuffer.byteLength} bytes). Uploading to aisa_objects...`
+        );
+        logger.info(
+          `[VIDEO] Downloaded ${fileBuffer.byteLength} bytes. Uploading to aisa_objects...`
+        );
 
         const gcsUploadResult = await uploadToGCS(fileBuffer, {
           folder: 'generated_videos',
@@ -254,11 +284,16 @@ export const generateVideoFromPrompt = async (prompt, duration, quality, aspectR
         logDebug(`Success! GCS URL: ${url}`);
         logger.info(`[VIDEO] Successfully uploaded to aisa_objects: ${url}`);
         return url;
-
       } catch (downloadError) {
-        logDebug(`GCS SDK download failed: ${downloadError.message} (code: ${downloadError.code}) — trying makePublic fallback...`);
-        logger.warn(`[VIDEO] GCS SDK download failed [${downloadError.code}]: ${downloadError.message}`);
-        logger.warn(`[VIDEO] HINT: In production, grant 'Storage Object Admin' role to App Engine service account: ${projectId}@appspot.gserviceaccount.com on bucket '${bucketName}'`);
+        logDebug(
+          `GCS SDK download failed: ${downloadError.message} (code: ${downloadError.code}) — trying makePublic fallback...`
+        );
+        logger.warn(
+          `[VIDEO] GCS SDK download failed [${downloadError.code}]: ${downloadError.message}`
+        );
+        logger.warn(
+          `[VIDEO] HINT: In production, grant 'Storage Object Admin' role to App Engine service account: ${projectId}@appspot.gserviceaccount.com on bucket '${bucketName}'`
+        );
 
         // Fallback: makePublic the file in aisageneratedvideo and return its URL
         try {
@@ -272,27 +307,31 @@ export const generateVideoFromPrompt = async (prompt, duration, quality, aspectR
           logDebug(`makePublic success! Public URL: ${publicUrl}`);
           logger.info(`[VIDEO] makePublic success! URL: ${publicUrl}`);
           return publicUrl;
-
         } catch (makePublicError) {
           logDebug(`makePublic also failed: ${makePublicError.message}`);
           logger.error(`[VIDEO] makePublic also failed: ${makePublicError.message}`);
           throw new Error(
             `[PRODUCTION FIX NEEDED] Video was generated on GCS (${videoUri}) but delivery failed. ` +
-            `Grant 'Storage Object Admin' role to service account '${projectId}@appspot.gserviceaccount.com' ` +
-            `on bucket '${bucketName}' in Google Cloud Console → IAM & Admin.`
+              `Grant 'Storage Object Admin' role to service account '${projectId}@appspot.gserviceaccount.com' ` +
+              `on bucket '${bucketName}' in Google Cloud Console → IAM & Admin.`
           );
         }
       }
-
     } else {
       logDebug(`No videos returned. Full op: ${JSON.stringify(operation)}`);
-      logger.error(`[VIDEO] Operation returned no videos. full op: ${JSON.stringify(operation, null, 2)}`);
+      logger.error(
+        `[VIDEO] Operation returned no videos. full op: ${JSON.stringify(operation, null, 2)}`
+      );
       throw new Error('Video generation completed but returned no results.');
     }
-
   } catch (error) {
     logger.error(`[VERTEX VIDEO ERROR] ${error.message}`);
-    try { fs.appendFileSync('debug_video.log', `${new Date().toISOString()} - ERROR: ${error.message}\n`); } catch (e) { }
+    try {
+      fs.appendFileSync(
+        'debug_video.log',
+        `${new Date().toISOString()} - ERROR: ${error.message}\n`
+      );
+    } catch (e) {}
     throw error; // Re-throw so pipeline receives the real Vertex AI error, not null
   }
 };
@@ -303,14 +342,11 @@ const pollReplicateResult = async (predictionId, apiKey, maxAttempts = 60) => {
     for (let i = 0; i < maxAttempts; i++) {
       // ... (implementation preserved if needed, or can be removed if unused)
       // Since I removed the call to this, I can also remove this function or leave it as utility
-      const response = await axios.get(
-        `https://api.replicate.com/v1/predictions/${predictionId}`,
-        {
-          headers: {
-            'Authorization': `Token ${apiKey}`
-          }
-        }
-      );
+      const response = await axios.get(`https://api.replicate.com/v1/predictions/${predictionId}`, {
+        headers: {
+          Authorization: `Token ${apiKey}`,
+        },
+      });
 
       if (response.data.status === 'succeeded') {
         return response.data.output?.[0] || null;
@@ -337,7 +373,7 @@ export const getVideoStatus = async (req, res) => {
     if (!videoId) {
       return res.status(400).json({
         success: false,
-        message: 'Video ID is required'
+        message: 'Video ID is required',
       });
     }
 
@@ -347,14 +383,13 @@ export const getVideoStatus = async (req, res) => {
     return res.status(200).json({
       success: true,
       status: 'completed',
-      videoId: videoId
+      videoId: videoId,
     });
-
   } catch (error) {
     logger.error(`[VIDEO STATUS ERROR] ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Failed to get video status'
+      message: 'Failed to get video status',
     });
   }
 };
@@ -406,13 +441,13 @@ export const getVideoHistory = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: history
+      data: history,
     });
   } catch (error) {
     logger.error(`[VIDEO HISTORY ERROR] ${error.message}`);
     return res.status(500).json({
       success: false,
-      message: 'Failed to fetch video history'
+      message: 'Failed to fetch video history',
     });
   }
 };

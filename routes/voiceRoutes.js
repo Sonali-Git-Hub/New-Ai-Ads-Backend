@@ -1,5 +1,9 @@
 import express from 'express';
-import { synthesizeSpeech, synthesizeFile, transcribeSpeech } from '../controllers/voiceController.js';
+import {
+  synthesizeSpeech,
+  synthesizeFile,
+  transcribeSpeech,
+} from '../controllers/voiceController.js';
 import { verifyToken } from '../middleware/authorization.js';
 import { creditMiddleware } from '../middleware/creditSystem.js';
 

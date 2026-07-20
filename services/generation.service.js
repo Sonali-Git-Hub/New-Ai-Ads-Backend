@@ -30,11 +30,11 @@ const __dirname = path.dirname(__filename);
 
 // --- JSON RECOVERY SYSTEM ---
 // Use the centralized safeParseLLMJson utility
-const safeParse = (content) => safeParseLLMJson(content, []);
+const safeParse = content => safeParseLLMJson(content, []);
 
 // --- PROMPT TEMPLATES ---
 const PROMPTS = {
-  CONTEXT_DISTILLATION: (brand) => `
+  CONTEXT_DISTILLATION: brand => `
     You are a Senior Brand Strategist. Distill the following brand profile into a dense "Marketing Core".
     BRAND: ${brand.companyName || 'Our Brand'}
     TONE: ${brand.toneOfVoice || brand.structuredIdentity?.tone || 'Professional'}
@@ -83,7 +83,7 @@ const PROMPTS = {
     {
       "hook": "...", "captionShort": "...", "captionLong": "...", "cta": "...", "hashtags": [], "onAssetText": "..."
     }
-  `
+  `,
 };
 
 /**
@@ -92,7 +92,7 @@ const PROMPTS = {
 export const generate30DayStrategy = async (workspaceId, { maxDays = null } = {}) => {
   try {
     const brand = await BrandProfile.findOne({ workspaceId });
-    if (!brand) throw new Error("Run Brand Setup first.");
+    if (!brand) throw new Error('Run Brand Setup first.');
 
     let calendar = await ContentCalendar.findOne({ workspaceId });
     if (!calendar) calendar = await ContentCalendar.create({ workspaceId, currentPlan: [] });
@@ -103,7 +103,7 @@ export const generate30DayStrategy = async (workspaceId, { maxDays = null } = {}
       const str = typeof text === 'string' ? text : JSON.stringify(text);
       return str.length > max ? str.substring(0, max) + '...' : str;
     };
-    const arrayToStr = (val) => {
+    const arrayToStr = val => {
       if (!val) return 'Not specified';
       if (Array.isArray(val)) return val.filter(Boolean).join(', ') || 'Not specified';
       return String(val);
@@ -111,49 +111,70 @@ export const generate30DayStrategy = async (workspaceId, { maxDays = null } = {}
 
     // ─── RESOLVE ALL BRAND DATA (Manual + AI-fetched structuredIdentity merged) ─
     const si = brand.structuredIdentity || {};
-    const brandName     = brand.companyName || si.brand_name || 'Our Brand';
-    const industry      = brand.targetIndustry || si.industry || 'General';
-    const audience      = arrayToStr(brand.targetAudience || si.target_audience);
-    const region        = arrayToStr(brand.targetEthnicity) || 'Global';
-    const objective     = arrayToStr(brand.contentObjective) || 'Awareness';
-    const tone          = arrayToStr(brand.toneOfVoice || si.tone) || 'Professional';
-    const ctaStyle      = arrayToStr(brand.ctaStyle || si.cta_style) || 'Direct';
-    const colors        = arrayToStr(brand.brandColors || si.color_palette) || 'Brand default';
-    const platforms     = arrayToStr(si.platform_focus) || 'Instagram, LinkedIn, Twitter';
-    const products      = arrayToStr(si.products_services);
-    const brandValues   = arrayToStr(si.brand_values);
+    const brandName = brand.companyName || si.brand_name || 'Our Brand';
+    const industry = brand.targetIndustry || si.industry || 'General';
+    const audience = arrayToStr(brand.targetAudience || si.target_audience);
+    const region = arrayToStr(brand.targetEthnicity) || 'Global';
+    const objective = arrayToStr(brand.contentObjective) || 'Awareness';
+    const tone = arrayToStr(brand.toneOfVoice || si.tone) || 'Professional';
+    const ctaStyle = arrayToStr(brand.ctaStyle || si.cta_style) || 'Direct';
+    const colors = arrayToStr(brand.brandColors || si.color_palette) || 'Brand default';
+    const platforms = arrayToStr(si.platform_focus) || 'Instagram, LinkedIn, Twitter';
+    const products = arrayToStr(si.products_services);
+    const brandValues = arrayToStr(si.brand_values);
     const contentAngles = arrayToStr(si.content_angles);
-    const dosAndDonts   = cap(brand.dosAndDonts, 400);
+    const dosAndDonts = cap(brand.dosAndDonts, 400);
     // Hard-cap long text fields to keep prompts under token limit
-    const manualDesc    = cap(brand.extractedBrandSummary, 800);
-    const docContext    = brand.companyOverviewText ? cap(brand.companyOverviewText, 800) : 'No documents uploaded';
+    const manualDesc = cap(brand.extractedBrandSummary, 800);
+    const docContext = brand.companyOverviewText
+      ? cap(brand.companyOverviewText, 800)
+      : 'No documents uploaded';
 
     // ─── FREQUENCY → posts/week ───────────────────────────────────────────────
     const freq = (brand.postingFrequency || '3x per week').toLowerCase();
     let postsPerWeek = 3;
     let userSelectedDuration = 30;
-    if (freq.includes('7 days'))        { postsPerWeek = 7;  userSelectedDuration = 7; }
-    else if (freq.includes('2x daily')) { postsPerWeek = 14; }
-    else if (freq === 'daily')          { postsPerWeek = 7;  }
-    else if (freq.includes('3x'))       { postsPerWeek = 3;  }
-    else if (freq.includes('1x'))       { postsPerWeek = 1;  }
+    if (freq.includes('7 days')) {
+      postsPerWeek = 7;
+      userSelectedDuration = 7;
+    } else if (freq.includes('2x daily')) {
+      postsPerWeek = 14;
+    } else if (freq === 'daily') {
+      postsPerWeek = 7;
+    } else if (freq.includes('3x')) {
+      postsPerWeek = 3;
+    } else if (freq.includes('1x')) {
+      postsPerWeek = 1;
+    }
 
     // ─── DATE SETUP ───────────────────────────────────────────────────────────
     const monthMap = {
-      january:0,february:1,march:2,april:3,may:4,june:5,
-      july:6,august:7,september:8,october:9,november:10,december:11
+      january: 0,
+      february: 1,
+      march: 2,
+      april: 3,
+      may: 4,
+      june: 5,
+      july: 6,
+      august: 7,
+      september: 8,
+      october: 9,
+      november: 10,
+      december: 11,
     };
-    const selectedMonth    = (brand.campaignMonth || 'January').toLowerCase();
-    const monthIndex       = monthMap[selectedMonth] ?? new Date().getMonth();
-    const currentYear      = new Date().getFullYear();
-    const startDate        = new Date(currentYear, monthIndex, 1);
+    const selectedMonth = (brand.campaignMonth || 'January').toLowerCase();
+    const monthIndex = monthMap[selectedMonth] ?? new Date().getMonth();
+    const currentYear = new Date().getFullYear();
+    const startDate = new Date(currentYear, monthIndex, 1);
     const totalDaysInMonth = new Date(currentYear, monthIndex + 1, 0).getDate();
-    const effectiveDays    = maxDays
+    const effectiveDays = maxDays
       ? Math.min(maxDays, totalDaysInMonth)
       : Math.min(userSelectedDuration, totalDaysInMonth);
     const totalWeeks = Math.ceil(effectiveDays / 7);
 
-    console.log(`[Stage 2] Brand: ${brandName} | ${postsPerWeek}x/wk | Month: ${brand.campaignMonth} | Days: ${effectiveDays} | Weeks: ${totalWeeks}${maxDays ? ' [FREE]' : ''}`);
+    console.log(
+      `[Stage 2] Brand: ${brandName} | ${postsPerWeek}x/wk | Month: ${brand.campaignMonth} | Days: ${effectiveDays} | Weeks: ${totalWeeks}${maxDays ? ' [FREE]' : ''}`
+    );
 
     // ─── PHASE 1: STRATEGY (Vertex AI — large context, no token overflow) ─────
     const strategistPrompt = `You are a senior social media strategist. Create a concise monthly content strategy.
@@ -180,9 +201,20 @@ OUTPUT ONLY this JSON (no markdown, no explanation):
 
     let strategyDoc = {
       strategy_summary: `Content strategy for ${brandName} focused on ${objective}.`,
-      content_distribution: { educational: '40%', promotional: '30%', engagement: '20%', emotional: '10%' },
+      content_distribution: {
+        educational: '40%',
+        promotional: '30%',
+        engagement: '20%',
+        emotional: '10%',
+      },
       platform_plan: [{ platform: 'Instagram', strategy: 'Visual storytelling' }],
-      weekly_themes: ['Brand Awareness', 'Product Spotlight', 'Community Engagement', 'Value Education', 'Conversion Push']
+      weekly_themes: [
+        'Brand Awareness',
+        'Product Spotlight',
+        'Community Engagement',
+        'Value Education',
+        'Conversion Push',
+      ],
     };
 
     try {
@@ -199,8 +231,8 @@ OUTPUT ONLY this JSON (no markdown, no explanation):
         summary: strategyDoc.strategy_summary,
         distribution: strategyDoc.content_distribution,
         platform_plan: strategyDoc.platform_plan,
-        weekly_themes: strategyDoc.weekly_themes
-      }
+        weekly_themes: strategyDoc.weekly_themes,
+      },
     });
 
     // ─── PHASE 2: CALENDAR ENTRIES (OpenAI — 2 weeks at a time, token-safe) ──
@@ -213,16 +245,19 @@ DOC CONTEXT: ${docContext}`;
     const allEntries = [];
     for (let i = 0; i < totalWeeks; i += 2) {
       const chunk = [i, i + 1].filter(w => w < totalWeeks);
-      const chunkResults = await Promise.all(chunk.map(async (weekNum) => {
-        const startDayIdx = weekNum * 7;
-        const remainingDays = effectiveDays - startDayIdx;
-        const daysInThisChunk = Math.min(7, remainingDays);
-        const postsForThisChunk = Math.ceil((daysInThisChunk / 7) * postsPerWeek);
-        const weekStartDate = new Date(startDate.getTime() + startDayIdx * 86400000)
-          .toISOString().split('T')[0];
-        const weekTheme = strategyDoc.weekly_themes[weekNum] || strategyDoc.weekly_themes[0] || 'General';
+      const chunkResults = await Promise.all(
+        chunk.map(async weekNum => {
+          const startDayIdx = weekNum * 7;
+          const remainingDays = effectiveDays - startDayIdx;
+          const daysInThisChunk = Math.min(7, remainingDays);
+          const postsForThisChunk = Math.ceil((daysInThisChunk / 7) * postsPerWeek);
+          const weekStartDate = new Date(startDate.getTime() + startDayIdx * 86400000)
+            .toISOString()
+            .split('T')[0];
+          const weekTheme =
+            strategyDoc.weekly_themes[weekNum] || strategyDoc.weekly_themes[0] || 'General';
 
-        const builderPrompt = `Create exactly ${postsForThisChunk} social media content entries for Week ${weekNum + 1} of ${brand.campaignMonth || 'this month'} ${currentYear}.
+          const builderPrompt = `Create exactly ${postsForThisChunk} social media content entries for Week ${weekNum + 1} of ${brand.campaignMonth || 'this month'} ${currentYear}.
 
 CONTEXT:
 ${brandCtxBlock}
@@ -243,19 +278,21 @@ RULES:
 OUTPUT ONLY this JSON (no markdown):
 {"entries":[{"date":"YYYY-MM-DD","phase":"Awareness|Consideration|Conversion","platform":"Instagram|LinkedIn|Twitter","format":"image|reel|carousel","post_type":"image|reel|carousel","heading_hook":"...","sub_heading":"...","short_caption":"...","long_caption":"...","hashtags":"#tag1, #tag2","breakdown":"..."}]}`;
 
-        try {
-          const weekRes = await AskOpenAIRaw(builderPrompt, null, {
-            jsonMode: true,
-            max_tokens: 2000,
-            systemInstruction: 'You are a social media content planner. Output ONLY valid JSON. Keep all text values short and punchy.'
-          });
-          const parsed = safeParse(weekRes);
-          return Array.isArray(parsed) ? parsed : (parsed.entries || parsed.calendar || []);
-        } catch (weekErr) {
-          logger.error(`[Stage 2] Week ${weekNum + 1} failed: ${weekErr.message}`);
-          return [];
-        }
-      }));
+          try {
+            const weekRes = await AskOpenAIRaw(builderPrompt, null, {
+              jsonMode: true,
+              max_tokens: 2000,
+              systemInstruction:
+                'You are a social media content planner. Output ONLY valid JSON. Keep all text values short and punchy.',
+            });
+            const parsed = safeParse(weekRes);
+            return Array.isArray(parsed) ? parsed : parsed.entries || parsed.calendar || [];
+          } catch (weekErr) {
+            logger.error(`[Stage 2] Week ${weekNum + 1} failed: ${weekErr.message}`);
+            return [];
+          }
+        })
+      );
       allEntries.push(...chunkResults.flat());
     }
 
@@ -270,13 +307,21 @@ OUTPUT ONLY this JSON (no markdown):
     for (const item of sortedStrategy) {
       if (!item.date) continue;
       const entry = await CalendarEntry.create({
-        workspaceId, calendarId: calendar._id,
-        date: item.date, scheduledDate: new Date(item.date),
-        platform: item.platform, format: item.format, postType: item.post_type,
-        title: item.heading_hook, heading_hook: item.heading_hook,
-        sub_heading: item.sub_heading, short_caption: item.short_caption,
-        long_caption: item.long_caption, hashtags: item.hashtags,
-        breakdown: item.breakdown, status: 'pending'
+        workspaceId,
+        calendarId: calendar._id,
+        date: item.date,
+        scheduledDate: new Date(item.date),
+        platform: item.platform,
+        format: item.format,
+        postType: item.post_type,
+        title: item.heading_hook,
+        heading_hook: item.heading_hook,
+        sub_heading: item.sub_heading,
+        short_caption: item.short_caption,
+        long_caption: item.long_caption,
+        hashtags: item.hashtags,
+        breakdown: item.breakdown,
+        status: 'pending',
       });
       entries.push(entry);
     }
@@ -287,8 +332,10 @@ OUTPUT ONLY this JSON (no markdown):
         const excelBuffer = await socialAgentService.generateCalendarExcel(entries);
         if (excelBuffer) {
           const gcsRes = await socialAgentService.uploadBufferToGCS(
-            excelBuffer, `Plan_${workspaceId}.xlsx`,
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Calendar'
+            excelBuffer,
+            `Plan_${workspaceId}.xlsx`,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Calendar'
           );
           calendar.excelUrl = gcsRes.url;
           logger.info(`[Stage 2] Excel uploaded to GCS: ${gcsRes.url}`);
@@ -302,7 +349,12 @@ OUTPUT ONLY this JSON (no markdown):
     await calendar.save();
 
     console.log(`[Stage 2] SUCCESS: ${entries.length} entries for ${brandName}`);
-    return { status: 'success', calendar_id: calendar._id, excel_url: calendar.excelUrl, calendar: entries };
+    return {
+      status: 'success',
+      calendar_id: calendar._id,
+      excel_url: calendar.excelUrl,
+      calendar: entries,
+    };
   } catch (error) {
     logger.error(`[Stage 2] Failed: ${error.message}`);
     throw error;
@@ -310,12 +362,15 @@ OUTPUT ONLY this JSON (no markdown):
 };
 
 
+
 export const generateContentForSpecificRow = async (workspaceId, entryId, brandMetadata = null) => {
   logger.info(`[GenerationService] Initializing specific row generation: EntryID=${entryId}, WorkspaceID=${workspaceId}`);
+
 
   const brand = await BrandProfile.findOne({ workspaceId });
   const entry = await CalendarEntry.findById(entryId);
   const usage = await PlanUsage.findOne({ workspaceId });
+
 
   if (!entry) {
     logger.error(`[GenerationService] Critical failure: Missing calendar row for ${entryId}`);
@@ -338,13 +393,22 @@ export const generateContentForSpecificRow = async (workspaceId, entryId, brandM
   logger.debug(`[GenerationService] Distilling brand context for: ${mergedBrand.companyName}`);
   const brandContext = await callLLM('context_distillation', PROMPTS.CONTEXT_DISTILLATION(mergedBrand), workspaceId);
 
+
   logger.info(`[GenerationService] Synthesizing copy for entry: ${entry.title || entry.id}`);
-  const copyOutput = await callLLM('copy_generation', PROMPTS.COPY_GENERATION(brandContext, entry, entry.platform || 'Instagram'), workspaceId);
+  const copyOutput = await callLLM(
+    'copy_generation',
+    PROMPTS.COPY_GENERATION(brandContext, entry, entry.platform || 'Instagram'),
+    workspaceId
+  );
 
   const platform = (entry.platform || 'instagram').toLowerCase();
   const format = (entry.format || 'image').toLowerCase();
-  const type = format.includes('video') || format.includes('reel') ? 'video' :
-    format.includes('carousel') ? 'carousel' : 'image';
+  const type =
+    format.includes('video') || format.includes('reel')
+      ? 'video'
+      : format.includes('carousel')
+        ? 'carousel'
+        : 'image';
 
   logger.debug(`[GenerationService] Normalized attributes: platform=${platform}, type=${type}`);
 
@@ -352,18 +416,33 @@ export const generateContentForSpecificRow = async (workspaceId, entryId, brandM
   // If this is a regeneration (entry.status is already 'generated'), we strictly KEEP the old hashtags.
   // We also hard-cap the initial LLM output to 30 to prevent bloated lists on the first run.
   const isRegeneration = entry.status === 'generated';
-  const finalHashtags = isRegeneration && Array.isArray(entry.hashtags) && entry.hashtags.length > 0
-    ? entry.hashtags
-    : (copyOutput.hashtags || []).slice(0, 30);
+  const finalHashtags =
+    isRegeneration && Array.isArray(entry.hashtags) && entry.hashtags.length > 0
+      ? entry.hashtags
+      : (copyOutput.hashtags || []).slice(0, 30);
 
   const post = await GeneratedPost.create({
-    workspaceId, calendarEntryId: entry._id, type, platform, version: 1,
-    hook: copyOutput.hook, onAssetText: copyOutput.onAssetText, captionShort: copyOutput.captionShort,
-    captionLong: copyOutput.captionLong, hashtags: finalHashtags, cta: copyOutput.cta,
+    workspaceId,
+    calendarEntryId: entry._id,
+    type,
+    platform,
+    version: 1,
+    hook: copyOutput.hook,
+    onAssetText: copyOutput.onAssetText,
+    captionShort: copyOutput.captionShort,
+    captionLong: copyOutput.captionLong,
+    hashtags: finalHashtags,
+    cta: copyOutput.cta,
     variations: copyOutput.variations || [],
     scheduledDate: entry.scheduledDate,
-    dateString: entry.scheduledDate ? new Date(entry.scheduledDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : entry.date,
-    status: 'draft'
+    dateString: entry.scheduledDate
+      ? new Date(entry.scheduledDate).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      : entry.date,
+    status: 'draft',
   });
 
   // Content generation only: Post record is created without a primary asset yet.
@@ -415,7 +494,9 @@ const processGenerationJob = async (jobId, options) => {
     if (entryIds && entryIds.length > 0) {
       entries = await CalendarEntry.find({ _id: { $in: entryIds } });
     } else {
-      entries = await CalendarEntry.find({ workspaceId: job.workspaceId, status: 'pending' }).limit(count);
+      entries = await CalendarEntry.find({ workspaceId: job.workspaceId, status: 'pending' }).limit(
+        count
+      );
     }
 
     logger.info(`[GenerationJob] Identified ${entries.length} entries for synthesis`);
@@ -426,7 +507,9 @@ const processGenerationJob = async (jobId, options) => {
         await generateContentForSpecificRow(job.workspaceId, entry._id, options.brandMetadata);
         job.completedCount++;
         await job.save();
-        logger.info(`[GenerationJob] Entry ${entry._id} completed (${job.completedCount}/${entries.length})`);
+        logger.info(
+          `[GenerationJob] Entry ${entry._id} completed (${job.completedCount}/${entries.length})`
+        );
       } catch (entryErr) {
         logger.error(`[GenerationJob] Specific entry failure: ${entry._id} - ${entryErr.message}`);
         await CalendarEntry.findByIdAndUpdate(entry._id, { status: 'failed' });
@@ -435,7 +518,7 @@ const processGenerationJob = async (jobId, options) => {
       }
     }
 
-    job.status = (job.completedCount === entries.length) ? 'completed' : 'failed';
+    job.status = job.completedCount === entries.length ? 'completed' : 'failed';
     logger.info(`[GenerationJob] JobID=${jobId} finished with status: ${job.status}`);
   } catch (err) {
     logger.error(`[GenerationJob] JobID=${jobId} encountered a critical error: ${err.message}`);
@@ -466,15 +549,27 @@ export const regeneratePost = async (postId, intent) => {
   const original = await GeneratedPost.findById(postId);
   const brand = await BrandProfile.findOne({ workspaceId: original.workspaceId });
 
-  const copyOutput = await callLLM('regeneration', PROMPTS.REGENERATE_WITH_INTENT(original, intent), original.workspaceId);
-  const newPost = await GeneratedPost.create({ ...original.toObject(), _id: new mongoose.Types.ObjectId(), version: original.version + 1, ...copyOutput, status: 'draft' });
+  const copyOutput = await callLLM(
+    'regeneration',
+    PROMPTS.REGENERATE_WITH_INTENT(original, intent),
+    original.workspaceId
+  );
+  const newPost = await GeneratedPost.create({
+    ...original.toObject(),
+    _id: new mongoose.Types.ObjectId(),
+    version: original.version + 1,
+    ...copyOutput,
+    status: 'draft',
+  });
 
   return { _id: newPost._id };
 };
 
-export const generateHashtags = async (workspaceId) => {
+export const generateHashtags = async workspaceId => {
   const brand = await BrandProfile.findOne({ workspaceId });
-  const res = await AskOpenAIRaw(`Generate hashtags for: ${JSON.stringify(brand.structuredIdentity)}`);
+  const res = await AskOpenAIRaw(
+    `Generate hashtags for: ${JSON.stringify(brand.structuredIdentity)}`
+  );
   return safeParse(res);
 };
 
@@ -498,7 +593,9 @@ export const getHashtagInsights = async (workspaceId, topic) => {
 
 export const generateImagePrompt = async (workspaceId, userIdea) => {
   const brand = await BrandProfile.findOne({ workspaceId });
-  const res = await AskOpenAIRaw(`Generate image prompt for: ${userIdea}. Brand: ${JSON.stringify(brand.structuredIdentity)}`);
+  const res = await AskOpenAIRaw(
+    `Generate image prompt for: ${userIdea}. Brand: ${JSON.stringify(brand.structuredIdentity)}`
+  );
   return safeParse(res);
 };
 
@@ -546,13 +643,23 @@ const toImageMime = (contentType = '') => {
 // Gemini inlineData only accepts these image formats.
 // SVG, GIF, BMP, TIFF etc. will cause INVALID_ARGUMENT for the ENTIRE request.
 const GEMINI_SUPPORTED_IMAGE_MIMES = new Set([
-  'image/png', 'image/jpeg', 'image/jpg',
-  'image/webp', 'image/heic', 'image/heif',
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/heic',
+  'image/heif',
 ]);
 
-const isGeminiSupportedImage = (mime) => GEMINI_SUPPORTED_IMAGE_MIMES.has(mime.toLowerCase());
+const isGeminiSupportedImage = mime => GEMINI_SUPPORTED_IMAGE_MIMES.has(mime.toLowerCase());
 
-const applyVisualOverlays = async (imageUrl, logoUrl, headingText, subheadingText, aspectRatio = '1:1') => {
+const applyVisualOverlays = async (
+  imageUrl,
+  logoUrl,
+  headingText,
+  subheadingText,
+  aspectRatio = '1:1'
+) => {
   if (!logoUrl && !headingText && !subheadingText) {
     console.log('    [VisualOverlay] ⏩  Skipping — no text or logo to overlay.');
     return imageUrl;
@@ -562,6 +669,7 @@ const applyVisualOverlays = async (imageUrl, logoUrl, headingText, subheadingTex
   const overlayStart = Date.now();
 
   try {
+
     let rawImageUrl = imageUrl;
     if (rawImageUrl.includes('/api/media/proxy?url=')) {
       rawImageUrl = decodeURIComponent(rawImageUrl.split('url=')[1]);
@@ -582,61 +690,97 @@ const applyVisualOverlays = async (imageUrl, logoUrl, headingText, subheadingTex
       imageMime = toImageMime(imageResponse.headers['content-type']);
     }
 
+
     if (!imageData || imageData.byteLength < 100) {
-      console.warn(`    [VisualOverlay] ⚠️  Downloaded image is empty/too small (${imageData?.byteLength ?? 0} bytes) — skipping overlay.`);
+      console.warn(
+        `    [VisualOverlay] ⚠️  Downloaded image is empty/too small (${imageData?.byteLength ?? 0} bytes) — skipping overlay.`
+      );
       return imageUrl;
     }
 
     const imageBase64 = Buffer.from(imageData).toString('base64');
+
     console.log(`    [VisualOverlay] 📦 Image downloaded: ${imageData.byteLength} bytes | MIME: ${imageMime}`);
+
 
     // 2. Download the brand logo as base64 (if available)
     let logoBase64 = null;
     let logoMime = null;
 
     // Gemini only accepts these image formats as inlineData input
-    const GEMINI_SUPPORTED_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif'];
+    const GEMINI_SUPPORTED_MIMES = [
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/gif',
+      'image/webp',
+      'image/heic',
+      'image/heif',
+    ];
 
     if (logoUrl) {
       try {
         // Use GCS SDK download to bypass 403 on signed/private URLs
         let rawBuffer, rawContentType;
         try {
-          const isGcsUrl = logoUrl.startsWith('gs://') || logoUrl.includes('storage.googleapis.com') || !logoUrl.startsWith('http');
+          const isGcsUrl =
+            logoUrl.startsWith('gs://') ||
+            logoUrl.includes('storage.googleapis.com') ||
+            !logoUrl.startsWith('http');
           if (isGcsUrl) {
             const gcsResult = await downloadFromGCS(logoUrl);
             rawBuffer = gcsResult.buffer;
             rawContentType = gcsResult.contentType.split(';')[0].trim().toLowerCase();
-            console.log(`    [VisualOverlay] 📥 Logo downloaded via GCS SDK: ${rawBuffer.byteLength} bytes | ${rawContentType}`);
+            console.log(
+              `    [VisualOverlay] 📥 Logo downloaded via GCS SDK: ${rawBuffer.byteLength} bytes | ${rawContentType}`
+            );
           } else {
             throw new Error('Not a GCS URL'); // Trigger HTTP fallback smoothly
           }
         } catch (gcsErr) {
           // Fallback: try plain HTTP (for external URLs like Gravatar, Clearbit etc.)
           if (logoUrl.startsWith('gs://') || logoUrl.includes('storage.googleapis.com')) {
-            console.warn(`    [VisualOverlay] ⚠️  GCS SDK download failed (${gcsErr.message}), trying HTTP fallback...`);
+            console.warn(
+              `    [VisualOverlay] ⚠️  GCS SDK download failed (${gcsErr.message}), trying HTTP fallback...`
+            );
           } else {
             console.log(`    [VisualOverlay] 📥 Fetching external logo via HTTP...`);
           }
-          const logoResponse = await axios.get(logoUrl, { responseType: 'arraybuffer', timeout: 20000 });
+          const logoResponse = await axios.get(logoUrl, {
+            responseType: 'arraybuffer',
+            timeout: 20000,
+          });
           rawBuffer = Buffer.from(logoResponse.data);
-          rawContentType = (logoResponse.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+          rawContentType = (logoResponse.headers['content-type'] || '')
+            .split(';')[0]
+            .trim()
+            .toLowerCase();
         }
 
         // If the logo is an ICO (unsupported by Gemini and sharp natively), convert it to PNG using Google Favicon API
         if (rawContentType.includes('icon') || logoUrl.toLowerCase().endsWith('.ico')) {
           try {
-            console.log(`    [VisualOverlay] 🔄 ICO format detected. Fetching PNG equivalent via Favicon API...`);
+            console.log(
+              `    [VisualOverlay] 🔄 ICO format detected. Fetching PNG equivalent via Favicon API...`
+            );
             const urlObj = new URL(logoUrl);
             const domain = urlObj.hostname;
             const googleFaviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=256`;
 
-            const faviconResponse = await axios.get(googleFaviconUrl, { responseType: 'arraybuffer', timeout: 10000 });
+            const faviconResponse = await axios.get(googleFaviconUrl, {
+              responseType: 'arraybuffer',
+              timeout: 10000,
+            });
             rawBuffer = Buffer.from(faviconResponse.data);
-            rawContentType = (faviconResponse.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+            rawContentType = (faviconResponse.headers['content-type'] || '')
+              .split(';')[0]
+              .trim()
+              .toLowerCase();
             console.log(`    [VisualOverlay] ✅ Successfully converted ICO to ${rawContentType}`);
           } catch (e) {
-            console.warn(`    [VisualOverlay] ⚠️ Failed to fetch PNG equivalent for ICO: ${e.message}`);
+            console.warn(
+              `    [VisualOverlay] ⚠️ Failed to fetch PNG equivalent for ICO: ${e.message}`
+            );
           }
         }
 
@@ -646,7 +790,9 @@ const applyVisualOverlays = async (imageUrl, logoUrl, headingText, subheadingTex
             const pngBuffer = await sharp(rawBuffer).png().toBuffer();
             logoBase64 = pngBuffer.toString('base64');
             logoMime = 'image/png';
-            console.log(`    [VisualOverlay] 🖼️  Logo converted to PNG via sharp: ${pngBuffer.byteLength} bytes`);
+            console.log(
+              `    [VisualOverlay] 🖼️  Logo converted to PNG via sharp: ${pngBuffer.byteLength} bytes`
+            );
           } catch (sharpErr) {
             // Strategy 2: sharp with failOn:none — handles partially corrupt files
             try {
@@ -656,29 +802,36 @@ const applyVisualOverlays = async (imageUrl, logoUrl, headingText, subheadingTex
                 .toBuffer();
               logoBase64 = pngBuffer.toString('base64');
               logoMime = 'image/png';
-              console.log(`    [VisualOverlay] 🖼  Logo converted via resize fallback: ${pngBuffer.byteLength} bytes`);
+              console.log(
+                `    [VisualOverlay] 🖼  Logo converted via resize fallback: ${pngBuffer.byteLength} bytes`
+              );
             } catch (resizeErr) {
               // Strategy 3: Only send raw if Gemini natively supports the format
               if (GEMINI_SUPPORTED_MIMES.includes(rawContentType)) {
                 logoBase64 = rawBuffer.toString('base64');
                 logoMime = rawContentType;
-                console.log(`    [VisualOverlay] 🖼  Logo sent as raw ${rawContentType}: ${rawBuffer.byteLength} bytes`);
+                console.log(
+                  `    [VisualOverlay] 🖼  Logo sent as raw ${rawContentType}: ${rawBuffer.byteLength} bytes`
+                );
               } else {
                 // ICO, BMP, SVG, TIFF etc — Gemini rejects these, skip logo entirely
-                console.warn(`    [VisualOverlay] ⚠️  Logo format "${rawContentType}" is not supported by Gemini — skipping logo, text overlay will still apply.`);
+                console.warn(
+                  `    [VisualOverlay] ⚠️  Logo format "${rawContentType}" is not supported by Gemini — skipping logo, text overlay will still apply.`
+                );
               }
             }
           }
         } else {
-          console.warn('    [VisualOverlay] ⚠️  Logo downloaded but appears empty — skipping logo.');
+          console.warn(
+            '    [VisualOverlay] ⚠️  Logo downloaded but appears empty — skipping logo.'
+          );
         }
       } catch (e) {
-        console.warn(`    [VisualOverlay] ⚠️  Logo download failed (${e.message}), continuing with text only.`);
+        console.warn(
+          `    [VisualOverlay] ⚠️  Logo download failed (${e.message}), continuing with text only.`
+        );
       }
     }
-
-
-
 
     // 3. Use Gemini Flash image editing to composite
     //    IMPORTANT: use 'global' location — same as generateImageFromPrompt uses;
@@ -689,9 +842,7 @@ const applyVisualOverlays = async (imageUrl, logoUrl, headingText, subheadingTex
       location: 'global',
     });
 
-    const parts = [
-      { inlineData: { mimeType: imageMime, data: imageBase64 } }
-    ];
+    const parts = [{ inlineData: { mimeType: imageMime, data: imageBase64 } }];
 
     if (logoBase64) {
       parts.push({ inlineData: { mimeType: logoMime, data: logoBase64 } });
@@ -755,21 +906,30 @@ ${logoBase64 ? '6' : '3'}. Choose a contrasting color (e.g., white text on dark 
             contents: [{ role: 'user', parts }],
             config: {
               responseModalities: [Modality.TEXT, Modality.IMAGE],
-              imageConfig: { aspectRatio: geminiRatio }
-            }
+              imageConfig: { aspectRatio: geminiRatio },
+            },
           }),
-          timeoutPromise
+          timeoutPromise,
         ]);
         break;
       } catch (err) {
-        const isQuotaError = err.status === 429 || err.message?.includes('429') || err.message?.includes('RESOURCE_EXHAUSTED') || err.message?.includes('quota');
-        const isTimeout = err.message?.includes('TIMEOUT') || err.message?.includes('timeout') || err.message?.includes('Deadline Exceeded');
+        const isQuotaError =
+          err.status === 429 ||
+          err.message?.includes('429') ||
+          err.message?.includes('RESOURCE_EXHAUSTED') ||
+          err.message?.includes('quota');
+        const isTimeout =
+          err.message?.includes('TIMEOUT') ||
+          err.message?.includes('timeout') ||
+          err.message?.includes('Deadline Exceeded');
 
         if (retryCount < maxRetries && (isQuotaError || isTimeout)) {
           retryCount++;
           // Fallback to pro after first failure if it's struggling
           currentModel = 'gemini-3-pro-image-preview';
-          console.warn(`    [VisualOverlay] ⚠️  Generation failed (${isTimeout ? 'Timeout' : 'Quota 429'}). Retrying ${retryCount}/${maxRetries} with fallback model ${currentModel} after ${retryCount * 4}s...`);
+          console.warn(
+            `    [VisualOverlay] ⚠️  Generation failed (${isTimeout ? 'Timeout' : 'Quota 429'}). Retrying ${retryCount}/${maxRetries} with fallback model ${currentModel} after ${retryCount * 4}s...`
+          );
           await new Promise(r => setTimeout(r, retryCount * 4000));
         } else {
           throw err;
@@ -808,30 +968,42 @@ ${logoBase64 ? '6' : '3'}. Choose a contrasting color (e.g., white text on dark 
           mimeType: resultMime,
         });
         if (gcsResult?.publicUrl) break; // success
-        console.warn(`    [VisualOverlay] ⚠️  GCS attempt ${attempt}/${maxGcsRetries} returned no URL — retrying...`);
+        console.warn(
+          `    [VisualOverlay] ⚠️  GCS attempt ${attempt}/${maxGcsRetries} returned no URL — retrying...`
+        );
       } catch (gcsErr) {
-        const isTransient = gcsErr.code === 'ECONNRESET' || gcsErr.code === 'ETIMEDOUT' || gcsErr.code === 'ENOTFOUND' || gcsErr.message?.includes('socket hang up');
-        console.warn(`    [VisualOverlay] ⚠️  GCS upload attempt ${attempt}/${maxGcsRetries} failed (${gcsErr.message})${isTransient ? ' [transient]' : ''}`);
+        const isTransient =
+          gcsErr.code === 'ECONNRESET' ||
+          gcsErr.code === 'ETIMEDOUT' ||
+          gcsErr.code === 'ENOTFOUND' ||
+          gcsErr.message?.includes('socket hang up');
+        console.warn(
+          `    [VisualOverlay] ⚠️  GCS upload attempt ${attempt}/${maxGcsRetries} failed (${gcsErr.message})${isTransient ? ' [transient]' : ''}`
+        );
         if (attempt < maxGcsRetries) {
           const delay = attempt * 2000; // 2s, 4s, 6s
           console.log(`    [VisualOverlay] ⏳  Retrying GCS upload in ${delay / 1000}s...`);
           await new Promise(r => setTimeout(r, delay));
         } else {
-          console.warn('    [VisualOverlay] ⚠️  GCS upload failed after all retries — falling back to original.');
+          console.warn(
+            '    [VisualOverlay] ⚠️  GCS upload failed after all retries — falling back to original.'
+          );
           return imageUrl;
         }
       }
     }
 
     if (!gcsResult?.publicUrl) {
-      console.warn('    [VisualOverlay] ⚠️  GCS upload returned no URL after retries — falling back to original.');
+      console.warn(
+        '    [VisualOverlay] ⚠️  GCS upload returned no URL after retries — falling back to original.'
+      );
       return imageUrl;
     }
 
-
-    console.log(`    [VisualOverlay] ✅ Overlays composited in ${Date.now() - overlayStart}ms → ${gcsResult.publicUrl.substring(0, 60)}...`);
+    console.log(
+      `    [VisualOverlay] ✅ Overlays composited in ${Date.now() - overlayStart}ms → ${gcsResult.publicUrl.substring(0, 60)}...`
+    );
     return gcsResult.publicUrl;
-
   } catch (err) {
     console.error(`    [VisualOverlay] ❌ Overlay failed (${err.message}) — using original image.`);
     return imageUrl;
@@ -848,7 +1020,16 @@ ${logoBase64 ? '6' : '3'}. Choose a contrasting color (e.g., white text on dark 
  * Step 4   │ MongoDB  → GeneratedAsset + Job update
  * Step 5   │ Calendar → Entry status marked "generated"
  */
-export const generateVisualPostForEntry = async (workspaceId, entryId, jobId, modelId = 'imagen-3.0-generate-001', postFormat = 'single', aspectRatio = '1:1', carouselCount = 3, creditMeta = null) => {
+export const generateVisualPostForEntry = async (
+  workspaceId,
+  entryId,
+  jobId,
+  modelId = 'imagen-3.0-generate-001',
+  postFormat = 'single',
+  aspectRatio = '1:1',
+  carouselCount = 3,
+  creditMeta = null
+) => {
   const pipelineStart = Date.now();
 
   // Helper: check if job was cancelled in DB before/between expensive steps
@@ -897,7 +1078,7 @@ export const generateVisualPostForEntry = async (workspaceId, entryId, jobId, mo
 
   // Normalise any free-text calendar value to a valid GeneratedAsset enum
   // CalendarEntries can have values like "Informative", "Promotional", "Educational", "Shorts", etc.
-  const normalizeAssetType = (raw) => {
+  const normalizeAssetType = raw => {
     if (raw.includes('carousel') || raw.includes('slide')) return 'carousel';
     if (raw.includes('reel')) return 'reel';
     if (raw.includes('video') || raw.includes('short') || raw.includes('shorts')) return 'video';
@@ -994,7 +1175,8 @@ Output ONLY the raw Imagen prompt text, nothing else. No JSON, no explanation.`;
   console.log(`    📤 Sending context to GPT-4 (${promptEngineeringRequest.length} chars)...`);
 
   const imagenPrompt = await AskOpenAIRaw(promptEngineeringRequest, null, {
-    systemInstruction: 'You are an AI image prompt engineer. Output only the image generation prompt text.'
+    systemInstruction:
+      'You are an AI image prompt engineer. Output only the image generation prompt text.',
   });
 
   if (!imagenPrompt || imagenPrompt.trim().length < 20) {
@@ -1003,7 +1185,9 @@ Output ONLY the raw Imagen prompt text, nothing else. No JSON, no explanation.`;
   }
 
   const trimmedPrompt = imagenPrompt.trim();
-  console.log(`    ✅ Prompt received (${trimmedPrompt.length} chars) in ${Date.now() - promptStart}ms`);
+  console.log(
+    `    ✅ Prompt received (${trimmedPrompt.length} chars) in ${Date.now() - promptStart}ms`
+  );
 
   let finalImagePrompt = trimmedPrompt;
   let carouselSlides = [];
@@ -1016,9 +1200,14 @@ Output ONLY the raw Imagen prompt text, nothing else. No JSON, no explanation.`;
     // Take exactly carouselCount or whatever we have
     const slidePrompts = slideMatches.slice(0, carouselCount);
     if (slidePrompts.length < carouselCount) {
-      console.warn(`    ⚠️  Only parsed ${slidePrompts.length}/${carouselCount} slides. Attempting line-split fallback.`);
+      console.warn(
+        `    ⚠️  Only parsed ${slidePrompts.length}/${carouselCount} slides. Attempting line-split fallback.`
+      );
       // Minimal fallback if the numbering was weird
-      const fallback = trimmedPrompt.split('\n').filter(l => l.trim().length > 30).slice(0, carouselCount);
+      const fallback = trimmedPrompt
+        .split('\n')
+        .filter(l => l.trim().length > 30)
+        .slice(0, carouselCount);
       if (fallback.length > slidePrompts.length) carouselSlides = fallback;
       else carouselSlides = slidePrompts;
     } else {
@@ -1050,18 +1239,25 @@ Output ONLY the raw Imagen prompt text, nothing else. No JSON, no explanation.`;
     { role: 'Proof', prefix: 'Why It Works: ', suffix: '' },
     { role: 'CTA', prefix: '', suffix: ' — Act Now' },
   ];
-  const buildLocalVariations = (count) => {
+  const buildLocalVariations = count => {
     return Array.from({ length: count }, (_, i) => {
       const frame = SLIDE_FRAMES[i % SLIDE_FRAMES.length];
       return {
         heading: `${frame.prefix}${title}${frame.suffix}`.trim(),
-        subheading: i === 0 ? hook : (hook ? hook.split(' ').reverse().join(' ').substring(0, 60) : `Part ${i + 1} of ${count}`)
+        subheading:
+          i === 0
+            ? hook
+            : hook
+              ? hook.split(' ').reverse().join(' ').substring(0, 60)
+              : `Part ${i + 1} of ${count}`,
       };
     });
   };
 
   if (isCarousel && carouselSlides.length > 0) {
-    console.log(`    ⚡ Staggered Rendering ${carouselSlides.length} slides (1.2s apart to manage quota)...`);
+    console.log(
+      `    ⚡ Staggered Rendering ${carouselSlides.length} slides (1.2s apart to manage quota)...`
+    );
 
     // Generate unique text variations per slide via Vertex AI
     const variationsPrompt = `You are a professional social media copywriter creating a ${carouselCount}-slide carousel post.
@@ -1085,28 +1281,40 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
 ]`;
 
     try {
-      console.log(`    🧠 Generating unique text variations for ${carouselSlides.length} slides via Vertex AI...`);
+      console.log(
+        `    🧠 Generating unique text variations for ${carouselSlides.length} slides via Vertex AI...`
+      );
       const varsRes = await AskVertexRaw(variationsPrompt, { temperature: 0.85 });
       let parsed = safeParse(varsRes);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         for (const key in parsed) {
-          if (Array.isArray(parsed[key])) { parsed = parsed[key]; break; }
+          if (Array.isArray(parsed[key])) {
+            parsed = parsed[key];
+            break;
+          }
         }
       }
-      slideTexts = Array.isArray(parsed) && parsed.length >= carouselSlides.length
-        ? parsed
-        : buildLocalVariations(carouselSlides.length);
+      slideTexts =
+        Array.isArray(parsed) && parsed.length >= carouselSlides.length
+          ? parsed
+          : buildLocalVariations(carouselSlides.length);
       console.log(`    ✅ Slide text variations ready (${slideTexts.length} slides):`);
-      slideTexts.forEach((s, i) => console.log(`       Slide ${i + 1}: "${s.heading}" / "${s.subheading}"`));
+      slideTexts.forEach((s, i) =>
+        console.log(`       Slide ${i + 1}: "${s.heading}" / "${s.subheading}"`)
+      );
     } catch (e) {
-      console.warn(`    ⚠️ Vertex variation call failed (${e.message}) — using smart local fallback.`);
+      console.warn(
+        `    ⚠️ Vertex variation call failed (${e.message}) — using smart local fallback.`
+      );
       slideTexts = buildLocalVariations(carouselSlides.length);
     }
 
     // Stagger calls 1.2s apart to avoid hitting Imagen's concurrent quota limit
     for (let i = 0; i < carouselSlides.length; i++) {
       const p = carouselSlides[i];
-      console.log(`       -> Rendering Slide ${i + 1}/${carouselSlides.length}: "${p.substring(0, 40)}..."`);
+      console.log(
+        `       -> Rendering Slide ${i + 1}/${carouselSlides.length}: "${p.substring(0, 40)}..."`
+      );
       if (await isCancelled()) return;
       try {
         const rawSlideUrl = await generateImageFromPrompt(p, null, aspectRatio, selectedModel);
@@ -1115,11 +1323,17 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
           const slideHeading = slideTexts[i]?.heading || title;
           const slideSubheading = slideTexts[i]?.subheading || hook;
           if (await isCancelled()) return;
-          const brandedSlideUrl = await applyVisualOverlays(rawSlideUrl, brand.logoUrl, slideHeading, slideSubheading, aspectRatio);
+          const brandedSlideUrl = await applyVisualOverlays(
+            rawSlideUrl,
+            brand.logoUrl,
+            slideHeading,
+            slideSubheading,
+            aspectRatio
+          );
           generatedSlides.push(brandedSlideUrl);
 
           // --- UPDATE JOB PROGRESS FOR FRONTEND POLL ---
-          await GenerationJob.findByIdAndUpdate(jobId, { completedCount: i + 1 }).catch(() => { });
+          await GenerationJob.findByIdAndUpdate(jobId, { completedCount: i + 1 }).catch(() => {});
         } else {
           console.warn(`       ⚠️  Slide ${i + 1} returned empty URL`);
         }
@@ -1132,13 +1346,20 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
       }
     }
     imageUrl = generatedSlides[0] || '';
-    console.log(`    ✅ ${generatedSlides.length}/${carouselSlides.length} slides rendered successfully.`);
+    console.log(
+      `    ✅ ${generatedSlides.length}/${carouselSlides.length} slides rendered successfully.`
+    );
   } else {
     // Single image generation
     console.log(`    📐 Aspect ratio : ${aspectRatio}`);
     if (await isCancelled()) return;
-    const rawImageUrl = await generateImageFromPrompt(finalImagePrompt, null, aspectRatio, selectedModel);
-    
+    const rawImageUrl = await generateImageFromPrompt(
+      finalImagePrompt,
+      null,
+      aspectRatio,
+      selectedModel
+    );
+
     // ── STEP 2.5: Apply visual overlays (logo + text) ──
     if (await isCancelled()) return;
     imageUrl = await applyVisualOverlays(rawImageUrl, brand.logoUrl, title, hook, aspectRatio);
@@ -1152,7 +1373,9 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
   const imagenMs = Date.now() - imagenStart;
   console.log(`    ✅ Generation cycle complete in ${imagenMs}ms`);
   console.log(`    🏷️  Logo overlay : ${brand.logoUrl ? 'Applied' : 'Skipped (no logo)'}`);
-  console.log(`    📐 Final images  : ${isCarousel ? generatedSlides.length + ' slides' : '1 single image'}`);
+  console.log(
+    `    📐 Final images  : ${isCarousel ? generatedSlides.length + ' slides' : '1 single image'}`
+  );
 
   // ── CANCELLATION GUARD: Before saving asset (prevents orphan DB records on cancel) ──
   if (await isCancelled()) return;
@@ -1171,7 +1394,13 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
     assetSource: 'generated',
     gcsUrl: imageUrl,
     mimeType: 'image/png',
-    dateString: entry.scheduledDate ? new Date(entry.scheduledDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : entry.date,
+    dateString: entry.scheduledDate
+      ? new Date(entry.scheduledDate).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      : entry.date,
     metadata: {
       prompt: finalImagePrompt,
       fullCarouselPrompt: isCarousel ? trimmedPrompt : undefined,
@@ -1184,7 +1413,7 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
       aspectRatio,
       generatedAt: new Date(),
       modelUsed: selectedModel,
-    }
+    },
   });
 
   console.log(`    ✅ GeneratedAsset saved: ${asset._id}`);
@@ -1233,7 +1462,9 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
   console.log(`  🔗 Image URL    : ${imageUrl.substring(0, 80)}...`);
   console.log('═'.repeat(60) + '\n');
 
-  logger.info(`[VisualPost] ✅ Pipeline complete in ${totalSec}s | AssetID=${asset._id} | Model=${selectedModel}`);
+  logger.info(
+    `[VisualPost] ✅ Pipeline complete in ${totalSec}s | AssetID=${asset._id} | Model=${selectedModel}`
+  );
   return asset;
 };
 

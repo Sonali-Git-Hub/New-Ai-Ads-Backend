@@ -1,36 +1,39 @@
 import mongoose from 'mongoose';
 
-const precedentSchema = new mongoose.Schema({
+const precedentSchema = new mongoose.Schema(
+  {
     case_name: {
-        type: String,
-        required: true,
-        trim: true,
-        index: true
+      type: String,
+      required: true,
+      trim: true,
+      index: true,
     },
     court: {
-        type: String,
-        required: true,
-        trim: true
+      type: String,
+      required: true,
+      trim: true,
     },
     year: {
-        type: Number,
-        required: true
+      type: Number,
+      required: true,
     },
     text: {
-        type: String,
-        required: true
+      type: String,
+      required: true,
     },
     citation: {
-        type: String,
-        required: true,
-        trim: true,
-        index: true
+      type: String,
+      required: true,
+      trim: true,
+      index: true,
     },
-    tags: [{
+    tags: [
+      {
         type: String,
         trim: true,
-        index: true
-    }],
+        index: true,
+      },
+    ],
     facts: String,
     issue: String,
     decision: String,
@@ -38,16 +41,18 @@ const precedentSchema = new mongoose.Schema({
     ratio_decidendi: String,
     summary: String,
     lastExtracted: {
-        type: Date,
-        default: Date.now
+      type: Date,
+      default: Date.now,
     },
     ai_analysis: {
-        type: mongoose.Schema.Types.Mixed,
-        required: false
-    }
-}, { 
-    timestamps: true 
-});
+      type: mongoose.Schema.Types.Mixed,
+      required: false,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
 
 // Full text search index
 precedentSchema.index({ case_name: 'text', text: 'text', citation: 'text', tags: 'text' });

@@ -17,8 +17,8 @@ router.delete('/delete/:id', knowledgeController.deleteDocument);
 router.get('/sources', knowledgeController.getKnowledgeSources);
 router.post('/recrawl', knowledgeController.recrawlSource);
 router.post('/recrawl/:id', (req, res) => {
-    req.body.id = req.params.id;
-    knowledgeController.recrawlSource(req, res);
+  req.body.id = req.params.id;
+  knowledgeController.recrawlSource(req, res);
 });
 router.patch('/sources/:id', knowledgeController.updateSourceStatus);
 router.delete('/sources/:id', knowledgeController.deleteKnowledgeSource);

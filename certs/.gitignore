@@ -1,3 +1,4 @@
-# Apple Pay certificates — NEVER commit these!
+# Block ALL files in this directory from being committed.
+# Certificate and key files belong in GCP Secret Manager — not in git.
 *
 !.gitignore

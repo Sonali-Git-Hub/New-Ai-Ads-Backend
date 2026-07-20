@@ -1,5 +1,10 @@
 import express from 'express';
-import { getPaymentHistory, createOrder, verifyPayment, downloadInvoicePdf } from '../controllers/paymentController.js';
+import {
+  getPaymentHistory,
+  createOrder,
+  verifyPayment,
+  downloadInvoicePdf,
+} from '../controllers/paymentController.js';
 import { verifyGooglePlaySubscription } from '../controllers/googlePlayController.js';
 import { verifyAppleStoreSubscription } from '../controllers/appleStoreController.js';
 import { verifyToken } from '../middleware/authorization.js';

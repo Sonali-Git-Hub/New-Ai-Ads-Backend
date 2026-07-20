@@ -1,6 +1,11 @@
 import express from 'express';
 import { verifyToken } from '../middleware/authorization.js';
-import { getTasks, createTask, updateTask, deleteTask } from '../controllers/personalTaskController.js';
+import {
+  getTasks,
+  createTask,
+  updateTask,
+  deleteTask,
+} from '../controllers/personalTaskController.js';
 
 const router = express.Router();
 

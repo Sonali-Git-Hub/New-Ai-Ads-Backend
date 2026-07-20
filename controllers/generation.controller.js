@@ -12,7 +12,6 @@ import ContentCalendar from '../models/ContentCalendar.js';
 import { incrementQuota, subscriptionService } from '../services/subscriptionService.js';
 import { isFreeTierUser } from '../middleware/creditSystem.js';
 
-
 /**
  * AI SOCIAL AGENT - GENERATION CONTROLLER (PHASE 2)
  */
@@ -23,11 +22,16 @@ export const generateFromCalendarRow = async (req, res) => {
     const { workspaceId } = req.body;
 
     if (!calendarRowId || !workspaceId) {
-      return res.status(400).json({ success: false, error: "calendarRowId and workspaceId are required" });
+      return res
+        .status(400)
+        .json({ success: false, error: 'calendarRowId and workspaceId are required' });
     }
 
-    const result = await generationService.generateContentForSpecificRow(workspaceId, calendarRowId);
-    
+    const result = await generationService.generateContentForSpecificRow(
+      workspaceId,
+      calendarRowId
+    );
+
     // 💰 Deduct credits for the pipeline request
     if (req.creditMeta) {
       await subscriptionService.deductCreditsFromMeta(req.creditMeta).catch(e => {
@@ -35,7 +39,7 @@ export const generateFromCalendarRow = async (req, res) => {
       });
     }
 
-    res.json({ success: true, post: result, message: "Content generated successfully" });
+    res.json({ success: true, post: result, message: 'Content generated successfully' });
   } catch (error) {
     logger.error(`[GenerationController] generateFromCalendarRow failed: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
@@ -45,7 +49,8 @@ export const generateFromCalendarRow = async (req, res) => {
 export const triggerGeneration = async (req, res) => {
   try {
     const { workspaceId, mode, count, entryIds, brandMetadata } = req.body;
-    if (!workspaceId) return res.status(400).json({ success: false, error: "workspaceId is required" });
+    if (!workspaceId)
+      return res.status(400).json({ success: false, error: 'workspaceId is required' });
 
     const job = await generationService.startGenerationJob(workspaceId, mode || 'today', {
       count,
@@ -61,7 +66,7 @@ export const triggerGeneration = async (req, res) => {
       });
     }
 
-    res.json({ success: true, jobId: job._id, message: "Generation job started successfully" });
+    res.json({ success: true, jobId: job._id, message: 'Generation job started successfully' });
   } catch (error) {
     logger.error(`[GenerationController] triggerGeneration failed: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
@@ -74,9 +79,16 @@ export const triggerRegeneration = async (req, res) => {
 
     // NEW: Stage 3 Regenerate SINGLE Calendar Entry
     if (entryId) {
-      if (!workspaceId) return res.status(400).json({ success: false, error: "workspaceId is required for calendar regeneration" });
-      const entry = await generationService.regenerateCalendarEntry(workspaceId, entryId, toneNudge);
-      
+      if (!workspaceId)
+        return res
+          .status(400)
+          .json({ success: false, error: 'workspaceId is required for calendar regeneration' });
+      const entry = await generationService.regenerateCalendarEntry(
+        workspaceId,
+        entryId,
+        toneNudge
+      );
+
       // 💰 Deduct credits for the pipeline request
       if (req.creditMeta) {
         await subscriptionService.deductCreditsFromMeta(req.creditMeta).catch(e => {
@@ -84,11 +96,14 @@ export const triggerRegeneration = async (req, res) => {
         });
       }
 
-      return res.json({ success: true, entry, message: "Calendar entry refreshed successfully" });
+      return res.json({ success: true, entry, message: 'Calendar entry refreshed successfully' });
     }
 
     // Phase 2: Regenerate Final Post Job
-    if (!postId || !intent) return res.status(400).json({ success: false, error: "postId and intent are required for post regeneration" });
+    if (!postId || !intent)
+      return res
+        .status(400)
+        .json({ success: false, error: 'postId and intent are required for post regeneration' });
 
     const job = await generationService.regeneratePost(postId, intent);
 
@@ -99,7 +114,7 @@ export const triggerRegeneration = async (req, res) => {
       });
     }
 
-    res.json({ success: true, jobId: job._id, message: "Regeneration job started" });
+    res.json({ success: true, jobId: job._id, message: 'Regeneration job started' });
   } catch (error) {
     logger.error(`[GenerationController] triggerRegeneration failed: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
@@ -125,15 +140,25 @@ export const getPosts = async (req, res) => {
     const total = await GeneratedPost.countDocuments(query);
 
     // Generate signed URLs for primary assets
-    const postsWithSignedUrls = await Promise.all(posts.map(async (post) => {
-      const postObj = post.toObject();
-      if (postObj.primaryAssetId) {
-        postObj.primaryAssetId.gcsUrl = await socialAgentService.generateSignedUrl(postObj.primaryAssetId.gcsUrl);
-      }
-      return postObj;
-    }));
+    const postsWithSignedUrls = await Promise.all(
+      posts.map(async post => {
+        const postObj = post.toObject();
+        if (postObj.primaryAssetId) {
+          postObj.primaryAssetId.gcsUrl = await socialAgentService.generateSignedUrl(
+            postObj.primaryAssetId.gcsUrl
+          );
+        }
+        return postObj;
+      })
+    );
 
-    res.json({ success: true, posts: postsWithSignedUrls, total, page, totalPages: Math.ceil(total / limit) });
+    res.json({
+      success: true,
+      posts: postsWithSignedUrls,
+      total,
+      page,
+      totalPages: Math.ceil(total / limit),
+    });
   } catch (error) {
     logger.error(`[GenerationController] getPosts failed: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
@@ -144,29 +169,36 @@ export const getPostDetail = async (req, res) => {
   try {
     const { postId } = req.params;
     const post = await GeneratedPost.findById(postId).populate('primaryAssetId');
-    if (!post) return res.status(404).json({ success: false, message: "Post not found" });
+    if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
 
     // Fetch versions
     const versions = await GeneratedPost.find({
-      $or: [{ _id: post.parentPostId || post._id }, { parentPostId: post.parentPostId || post._id }]
+      $or: [
+        { _id: post.parentPostId || post._id },
+        { parentPostId: post.parentPostId || post._id },
+      ],
     }).sort({ createdAt: -1 });
 
     // Generate signed URL for primary asset
     const postObj = post.toObject();
     if (postObj.primaryAssetId) {
-      postObj.primaryAssetId.gcsUrl = await socialAgentService.generateSignedUrl(postObj.primaryAssetId.gcsUrl);
+      postObj.primaryAssetId.gcsUrl = await socialAgentService.generateSignedUrl(
+        postObj.primaryAssetId.gcsUrl
+      );
     }
 
     // Generate signed URLs for versions
-    const versionsWithSignedUrls = await Promise.all(versions.map(async (v) => {
-      const vObj = v.toObject();
-      if (vObj.primaryAssetId) {
-        // vObj.primaryAssetId might be an ID or populated. 
-        // If we want to be sure, we should populate it first.
-        // For now, I'll assume versions are also populated if needed.
-      }
-      return vObj;
-    }));
+    const versionsWithSignedUrls = await Promise.all(
+      versions.map(async v => {
+        const vObj = v.toObject();
+        if (vObj.primaryAssetId) {
+          // vObj.primaryAssetId might be an ID or populated.
+          // If we want to be sure, we should populate it first.
+          // For now, I'll assume versions are also populated if needed.
+        }
+        return vObj;
+      })
+    );
 
     res.json({ success: true, post: postObj, versions: versionsWithSignedUrls });
   } catch (error) {
@@ -180,7 +212,7 @@ export const deletePost = async (req, res) => {
     const { postId } = req.params;
     await GeneratedPost.findByIdAndDelete(postId);
     await GeneratedAsset.deleteMany({ postId });
-    res.json({ success: true, message: "Post and assets deleted" });
+    res.json({ success: true, message: 'Post and assets deleted' });
   } catch (error) {
     logger.error(`[GenerationController] deletePost failed: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
@@ -190,18 +222,22 @@ export const deletePost = async (req, res) => {
 export const deleteAllBrandAssets = async (req, res) => {
   try {
     const { workspaceId } = req.params;
-    if (!workspaceId) return res.status(400).json({ success: false, error: 'workspaceId required' });
-    
-    // Find assets before deleting to log or potentially delete from GCS 
+    if (!workspaceId)
+      return res.status(400).json({ success: false, error: 'workspaceId required' });
+
+    // Find assets before deleting to log or potentially delete from GCS
     const genAssets = await GeneratedAsset.find({ workspaceId });
     if (genAssets.length === 0) {
-       return res.json({ success: true, message: "No assets found to delete" });
+      return res.json({ success: true, message: 'No assets found to delete' });
     }
 
     // Hard delete all GeneratedAssets for the workspace
     await GeneratedAsset.deleteMany({ workspaceId });
-    
-    res.json({ success: true, message: `All ${genAssets.length} generated posts for brand deleted successfully.` });
+
+    res.json({
+      success: true,
+      message: `All ${genAssets.length} generated posts for brand deleted successfully.`,
+    });
   } catch (error) {
     logger.error(`[GenerationController] deleteAllBrandAssets failed: ${error.message}`);
     res.status(500).json({ success: false, error: error.message });
@@ -222,7 +258,7 @@ export const getAssets = async (req, res) => {
     const uploadImageTypes = ['logo', 'reference_image', 'generated_content'];
     const uploadAssets = await UploadAsset.find({
       workspaceId,
-      assetType: { $in: uploadImageTypes }
+      assetType: { $in: uploadImageTypes },
     }).sort({ uploadedAt: -1 });
 
     // 3. Merge and Normalize — only image/video renderable assets
@@ -230,29 +266,32 @@ export const getAssets = async (req, res) => {
     const VIDEO_MIMETYPES = /^video\//;
 
     // Pre-fetch all calendar entries for generated assets in one batch query
-    const calendarEntryIds = genAssets
-      .map(a => a.calendarEntryId)
-      .filter(Boolean);
-    const calendarEntries = calendarEntryIds.length > 0
-      ? await CalendarEntry.find({ _id: { $in: calendarEntryIds } }).lean()
-      : [];
+    const calendarEntryIds = genAssets.map(a => a.calendarEntryId).filter(Boolean);
+    const calendarEntries =
+      calendarEntryIds.length > 0
+        ? await CalendarEntry.find({ _id: { $in: calendarEntryIds } }).lean()
+        : [];
     const calendarEntryMap = Object.fromEntries(calendarEntries.map(e => [String(e._id), e]));
 
     const allAssets = [
       ...genAssets
-        .filter(a => !a.mimeType || IMAGE_MIMETYPES.test(a.mimeType) || VIDEO_MIMETYPES.test(a.mimeType))
+        .filter(
+          a => !a.mimeType || IMAGE_MIMETYPES.test(a.mimeType) || VIDEO_MIMETYPES.test(a.mimeType)
+        )
         .map(a => ({
           ...a.toObject(),
           assetSource: 'generated',
           originalName: a.metadata?.originalName || 'AI Content',
-          calendarEntry: a.calendarEntryId ? calendarEntryMap[String(a.calendarEntryId)] || null : null
+          calendarEntry: a.calendarEntryId
+            ? calendarEntryMap[String(a.calendarEntryId)] || null
+            : null,
         })),
       ...uploadAssets.map(a => ({
         ...a.toObject(),
         assetSource: 'uploaded',
         assetType: a.assetType || 'Branding',
-        originalName: a.fileName
-      }))
+        originalName: a.fileName,
+      })),
     ].sort((a, b) => new Date(b.createdAt || b.uploadedAt) - new Date(a.createdAt || a.uploadedAt));
 
     // Optional type filter (e.g. ?type=image or ?type=video)
@@ -264,43 +303,59 @@ export const getAssets = async (req, res) => {
     const paginated = filtered.slice((page - 1) * limit, page * limit);
 
     // 4. Generate Signed URLs/Proxies (primary + carousel slides)
-    const assetsWithUrls = await Promise.all(paginated.map(async (asset) => {
-      try {
-        asset.gcsUrl = await socialAgentService.generateSignedUrl(asset.gcsUrl);
-      } catch (e) {
-        logger.warn(`[getAssets] Signed URL failed for ${asset._id}: ${e.message}`);
-      }
-
-      // Also sign all carousel slide URLs stored in metadata.slides
-      if (asset.assetType === 'carousel' && Array.isArray(asset.metadata?.slides) && asset.metadata.slides.length > 0) {
+    const assetsWithUrls = await Promise.all(
+      paginated.map(async asset => {
         try {
-          const signedSlides = await Promise.all(
-            asset.metadata.slides.map(async (slide) => {
-              // Support both old format (string URL) and new format (object with .url)
-              if (typeof slide === 'string') {
-                return socialAgentService.generateSignedUrl(slide).catch(() => slide);
-              } else if (slide && typeof slide === 'object' && slide.url) {
-                const signedUrl = await socialAgentService.generateSignedUrl(slide.url).catch(() => slide.url);
-                return { ...slide, url: signedUrl };
-              }
-              return slide;
-            })
-          );
-          asset.metadata = { ...asset.metadata, slides: signedSlides };
+          if (asset.gcsUrl) {
+            asset.gcsUrl = await socialAgentService.generateSignedUrl(asset.gcsUrl).catch(() => asset.gcsUrl);
+          }
+          if (asset.metadata && Array.isArray(asset.metadata.slides)) {
+            const signedSlides = await Promise.all(
+              asset.metadata.slides.map(async (slide) => {
+                if (typeof slide === 'string') {
+                  return socialAgentService.generateSignedUrl(slide).catch(() => slide);
+                } else if (slide && typeof slide === 'object' && slide.url) {
+                  const signedUrl = await socialAgentService.generateSignedUrl(slide.url).catch(() => slide.url);
+                  return { ...slide, url: signedUrl };
+                }
+                return slide;
+              })
+            );
+            asset.metadata = { ...asset.metadata, slides: signedSlides };
+          }
         } catch (e) {
-          logger.warn(`[getAssets] Carousel slide signing failed for ${asset._id}: ${e.message}`);
+          logger.warn(`[getAssets] Signed URL failed for ${asset._id}: ${e.message}`);
         }
-      }
 
-      return asset;
-    }));
+        // Also sign all carousel slide URLs stored in metadata.slides (fallback for legacy format)
+        if (
+          asset.assetType === 'carousel' &&
+          Array.isArray(asset.metadata?.slides) &&
+          asset.metadata.slides.length > 0 &&
+          typeof asset.metadata.slides[0] === 'string'
+        ) {
+          try {
+            const signedSlides = await Promise.all(
+              asset.metadata.slides.map(slideUrl =>
+                socialAgentService.generateSignedUrl(slideUrl).catch(() => slideUrl)
+              )
+            );
+            asset.metadata = { ...asset.metadata, slides: signedSlides };
+          } catch (e) {
+            logger.warn(`[getAssets] Carousel slide signing failed for ${asset._id}: ${e.message}`);
+          }
+        }
+
+        return asset;
+      })
+    );
 
     res.json({
       success: true,
       assets: assetsWithUrls,
       total: filtered.length,
       page: parseInt(page),
-      totalPages: Math.ceil(filtered.length / limit)
+      totalPages: Math.ceil(filtered.length / limit),
     });
   } catch (error) {
     logger.error(`[GenerationController] getAssets failed: ${error.message}`);
@@ -314,41 +369,48 @@ export const getAssets = async (req, res) => {
 export const generateCalendar = async (req, res) => {
   try {
     const { workspaceId } = req.body;
-    if (!workspaceId) return res.status(400).json({ success: false, error: "workspaceId is required" });
+    if (!workspaceId)
+      return res.status(400).json({ success: false, error: 'workspaceId is required' });
 
     // 🛡️ Free Tier Guard: One AI-Generated Strategy Total per User
     // Only block if a COMPLETED AI calendar already exists (not in-progress/failed)
     const isFree = await isFreeTierUser(req.user.id || req.user._id);
     if (isFree) {
-      const userWorkspaces = await SocialAgentWorkspace.find({ userId: req.user.id || req.user._id });
+      const userWorkspaces = await SocialAgentWorkspace.find({
+        userId: req.user.id || req.user._id,
+      });
       const wsIds = userWorkspaces.map(w => w._id);
-      
+
       // Only block on successfully completed AI-generated calendars
-      const completedAiCalendars = await ContentCalendar.countDocuments({ 
+      const completedAiCalendars = await ContentCalendar.countDocuments({
         workspaceId: { $in: wsIds },
         status: 'generated',
         $or: [
           { sourceFileUrl: { $exists: false } },
           { sourceFileUrl: null },
-          { sourceFileUrl: '' }
-        ]
+          { sourceFileUrl: '' },
+        ],
       });
-      
+
       if (completedAiCalendars > 0) {
-        return res.status(403).json({ 
-          success: false, 
-          code: "CALENDAR_LIMIT_REACHED",
-          error: "You have already generated an AI strategy calendar. Free plan users are limited to one AI strategy total. Please upgrade to Pro for unlimited strategy generation.",
-          message: "You have already generated an AI strategy calendar. Free plan users are limited to one AI strategy total. Please upgrade to Pro for unlimited strategy generation."
+        return res.status(403).json({
+          success: false,
+          code: 'CALENDAR_LIMIT_REACHED',
+          error:
+            'You have already generated an AI strategy calendar. Free plan users are limited to one AI strategy total. Please upgrade to Pro for unlimited strategy generation.',
+          message:
+            'You have already generated an AI strategy calendar. Free plan users are limited to one AI strategy total. Please upgrade to Pro for unlimited strategy generation.',
         });
       }
     }
 
-    console.log(`[Tab 1] Triggering Master Prompt Strategy for Workspace=${workspaceId} | Plan: ${isFree ? 'FREE (7-day)' : 'PAID (full month)'}`);
-    const genData = await generationService.generate30DayStrategy(workspaceId, { 
-      maxDays: isFree ? 7 : null  // Free plan = 7 days, Paid = full month
+    console.log(
+      `[Tab 1] Triggering Master Prompt Strategy for Workspace=${workspaceId} | Plan: ${isFree ? 'FREE (7-day)' : 'PAID (full month)'}`
+    );
+    const genData = await generationService.generate30DayStrategy(workspaceId, {
+      maxDays: isFree ? 7 : null, // Free plan = 7 days, Paid = full month
     });
-    
+
     // 💰 Deduct credits for the pipeline request
     if (req.creditMeta) {
       await subscriptionService.deductCreditsFromMeta(req.creditMeta).catch(e => {
@@ -357,7 +419,12 @@ export const generateCalendar = async (req, res) => {
     }
 
     const calendarLabel = isFree ? '7-Day Preview Calendar' : '30-Day Content Calendar';
-    res.json({ success: true, ...genData, planType: isFree ? 'free' : 'paid', message: `${calendarLabel} generated successfully` });
+    res.json({
+      success: true,
+      ...genData,
+      planType: isFree ? 'free' : 'paid',
+      message: `${calendarLabel} generated successfully`,
+    });
   } catch (error) {
     console.error(`[CRITICAL] generateCalendar 500 ERROR:`, error.stack);
     logger.error(`[GenerationController] generateCalendar failed: ${error.message}`);
@@ -371,7 +438,8 @@ export const generateCalendar = async (req, res) => {
 export const getHashtags = async (req, res) => {
   try {
     const { workspaceId } = req.body;
-    if (!workspaceId) return res.status(400).json({ success: false, error: "workspaceId is required" });
+    if (!workspaceId)
+      return res.status(400).json({ success: false, error: 'workspaceId is required' });
 
     const hashtags = await generationService.generateHashtags(workspaceId);
     res.json({ success: true, hashtags });
@@ -393,7 +461,7 @@ export const getSocialHashtagInsights = async (req, res) => {
     const { workspaceId, topic } = req.body;
     if (!workspaceId) {
       console.warn('  ⚠️  Missing workspaceId — rejecting request');
-      return res.status(400).json({ success: false, error: "workspaceId is required" });
+      return res.status(400).json({ success: false, error: 'workspaceId is required' });
     }
 
     console.log(`  ⚡ Fetching insights from generationService...`);
@@ -421,7 +489,8 @@ export const getSocialHashtagInsights = async (req, res) => {
 export const getImagePrompt = async (req, res) => {
   try {
     const { workspaceId, userIdea } = req.body;
-    if (!workspaceId) return res.status(400).json({ success: false, error: "workspaceId is required" });
+    if (!workspaceId)
+      return res.status(400).json({ success: false, error: 'workspaceId is required' });
 
     const result = await generationService.generateImagePrompt(workspaceId, userIdea);
     res.json({ success: true, result });
@@ -435,7 +504,7 @@ export const getJobStatus = async (req, res) => {
   try {
     const { jobId } = req.params;
     const job = await GenerationJob.findById(jobId);
-    if (!job) return res.status(404).json({ success: false, message: "Job not found" });
+    if (!job) return res.status(404).json({ success: false, message: 'Job not found' });
 
     res.json({ success: true, job });
   } catch (error) {
@@ -452,11 +521,13 @@ export const cancelJob = async (req, res) => {
     const job = await GenerationJob.findById(jobId);
     if (!job) {
       logger.warn(`[GenerationController] cancelJob: jobId=${jobId} not found`);
-      return res.status(404).json({ success: false, message: "Job not found" });
+      return res.status(404).json({ success: false, message: 'Job not found' });
     }
 
     if (['completed', 'failed', 'cancelled'].includes(job.status)) {
-      logger.info(`[GenerationController] cancelJob: jobId=${jobId} already terminal (status=${job.status}), skipping`);
+      logger.info(
+        `[GenerationController] cancelJob: jobId=${jobId} already terminal (status=${job.status}), skipping`
+      );
       return res.json({ success: true, message: `Job already in terminal state: ${job.status}` });
     }
 
@@ -475,19 +546,26 @@ export const cancelJob = async (req, res) => {
 export const exportCalendarExcel = async (req, res) => {
   try {
     const { workspaceId } = req.query;
-    if (!workspaceId) return res.status(400).json({ success: false, error: "workspaceId is required" });
+    if (!workspaceId)
+      return res.status(400).json({ success: false, error: 'workspaceId is required' });
 
-    const entries = await CalendarEntry.find({ 
-      workspaceId: workspaceId
+    const entries = await CalendarEntry.find({
+      workspaceId: workspaceId,
     }).sort({ scheduledDate: 1, date: 1 });
     if (!entries.length) {
       logger.warn(`[GenerationController] exportCalendarExcel: No entries for ws ${workspaceId}`);
-      return res.status(404).json({ success: false, error: "No calendar entries found. Please generate or upload a calendar first." });
+      return res.status(404).json({
+        success: false,
+        error: 'No calendar entries found. Please generate or upload a calendar first.',
+      });
     }
 
     const buffer = await socialAgentService.generateCalendarExcel(entries);
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
     res.setHeader('Content-Disposition', 'attachment; filename="AI_Content_Calendar.xlsx"');
     res.send(buffer);
   } catch (error) {
@@ -504,7 +582,14 @@ export const exportCalendarExcel = async (req, res) => {
  * Body: { workspaceId, calendarEntryId, modelId? }
  */
 export const generateVisualPost = async (req, res) => {
-  const { workspaceId, calendarEntryId, modelId, postFormat = 'single', aspectRatio = '1:1', carouselCount = 3 } = req.body;
+  const {
+    workspaceId,
+    calendarEntryId,
+    modelId,
+    postFormat = 'single',
+    aspectRatio = '1:1',
+    carouselCount = 3,
+  } = req.body;
 
   console.log('\n┌─────────────────────────────────────────────────────┐');
   console.log('│  🚀 POST /generate/visual-post — Request received   │');
@@ -518,7 +603,9 @@ export const generateVisualPost = async (req, res) => {
 
   if (!workspaceId || !calendarEntryId) {
     console.warn('  ⚠️  Missing required fields — rejecting request');
-    return res.status(400).json({ success: false, error: 'workspaceId and calendarEntryId are required' });
+    return res
+      .status(400)
+      .json({ success: false, error: 'workspaceId and calendarEntryId are required' });
   }
 
   try {
@@ -528,17 +615,27 @@ export const generateVisualPost = async (req, res) => {
       generationMode: 'visual_post',
       status: 'processing',
       targetEntryId: calendarEntryId,
-      requestedCount: postFormat === 'carousel' ? carouselCount : 1
+      requestedCount: postFormat === 'carousel' ? carouselCount : 1,
     });
 
     console.log(`  ✅ Job created   : ${job._id}`);
-    
+
     console.log(`  ⚡ Dispatching pipeline in background...`);
 
     // Fire and forget — background visual generation
     // Quota increment happens after successful completion inside the pipeline
     const userId = req.user?.id || req.user?._id;
-    generationService.generateVisualPostForEntry(workspaceId, calendarEntryId, job._id, modelId, postFormat, aspectRatio, carouselCount, null)
+    generationService
+      .generateVisualPostForEntry(
+        workspaceId,
+        calendarEntryId,
+        job._id,
+        modelId,
+        postFormat,
+        aspectRatio,
+        carouselCount,
+        null
+      )
       .then(() => {
         // Increment quota on success — carousel or image
         if (userId) {
@@ -551,11 +648,16 @@ export const generateVisualPost = async (req, res) => {
       .catch(err => {
         console.error(`\n❌ [VisualPost] Background job ${job._id} FAILED: ${err.message}`);
         logger.error(`[VisualPost] Background job ${job._id} failed: ${err.message}`);
-        GenerationJob.findByIdAndUpdate(job._id, { status: 'failed', errorSummary: err.message }).catch(() => {});
+        GenerationJob.findByIdAndUpdate(job._id, {
+          status: 'failed',
+          errorSummary: err.message,
+        }).catch(() => {});
       });
 
     console.log(`  📨 Responding 202 with jobId: ${job._id}\n`);
-    return res.status(202).json({ success: true, jobId: job._id, message: 'Visual post generation started' });
+    return res
+      .status(202)
+      .json({ success: true, jobId: job._id, message: 'Visual post generation started' });
   } catch (error) {
     console.error(`\n❌ [VisualPost] Controller error: ${error.message}`);
     logger.error(`[VisualPost] Failed to start job: ${error.message}`);

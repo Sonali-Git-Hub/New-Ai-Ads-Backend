@@ -18,9 +18,9 @@ const CONFIDENCE_THRESHOLD = 0.75;
  * Generated dynamically so new tools from the registry are always included.
  */
 const buildClassifierSystemPrompt = () => {
-    const toolList = buildToolListForPrompt();
+  const toolList = buildToolListForPrompt();
 
-    return `You are AISA Intent Classifier — the AI routing brain of a multi-modal AI platform called AISA.
+  return `You are AISA Intent Classifier — the AI routing brain of a multi-modal AI platform called AISA.
 
 Your ONLY job is to analyze user input and return a structured JSON routing decision.
 
@@ -111,83 +111,88 @@ ${toolList}
  * @returns {Object} Structured classification result
  */
 export const classifyIntent = async (message, attachments = [], conversationSummary = '') => {
-    try {
-        if (!OPENAI_API_KEY) {
-            logger.warn('[IntentClassifier] OPENAI_API_KEY not set. Using fallback classification.');
-            return buildFallbackResult(message, attachments);
-        }
-
-        // Build attachment context string for the classifier
-        const attachmentContext = attachments && attachments.length > 0
-            ? `\nAttachments: ${attachments.map(a => `${a.type || 'file'} (${a.name || 'unnamed'})`).join(', ')}`
-            : '\nAttachments: none';
-
-        const conversationContext = conversationSummary
-            ? `\nRecent conversation context: ${conversationSummary}`
-            : '';
-
-        const userContent = `User Message: "${message}"${attachmentContext}${conversationContext}`;
-
-        logger.info(`[IntentClassifier] Classifying: "${message.substring(0, 60)}..."`);
-
-        const response = await axios.post(
-            'https://api.openai.com/v1/chat/completions',
-            {
-                model: CLASSIFIER_MODEL,
-                messages: [
-                    { role: 'system', content: buildClassifierSystemPrompt() },
-                    { role: 'user', content: userContent }
-                ],
-                temperature: 0.1,
-                max_completion_tokens: 400,
-                response_format: { type: 'json_object' }
-            },
-            {
-                headers: {
-                    Authorization: `Bearer ${OPENAI_API_KEY}`,
-                    'Content-Type': 'application/json'
-                },
-                timeout: 10000 // 10s timeout — classifier must be fast
-            }
-        );
-
-        const choices = response.data?.choices;
-        if (!choices || choices.length === 0 || !choices[0]?.message?.content) {
-            logger.error('[IntentClassifier] OpenAI returned empty choices');
-            return buildFallbackResult(message, attachments);
-        }
-
-        const rawContent = choices[0].message.content;
-        let result;
-
-        try {
-            result = JSON.parse(rawContent);
-        } catch (parseErr) {
-            logger.error('[IntentClassifier] JSON parse failed:', rawContent);
-            return buildFallbackResult(message, attachments);
-        }
-
-        // Validate required fields
-        if (!result.intent || !Array.isArray(result.tools)) {
-            logger.warn('[IntentClassifier] Invalid response structure, using fallback');
-            return buildFallbackResult(message, attachments);
-        }
-
-        // Enforce confidence threshold
-        if (result.confidence < 0.5 && result.intent !== 'uncertain') {
-            result.intent = 'uncertain';
-            if (!result.clarification_question) {
-                result.clarification_question = 'Could you clarify what you\'d like to create? For example: an image, video, audio, or just a text response?';
-            }
-        }
-
-        logger.info(`[IntentClassifier] Result: intent=${result.intent}, confidence=${result.confidence}, tools=[${result.tools.join(', ')}]`);
-        return { ...result, classified: true };
-
-    } catch (error) {
-        logger.error(`[IntentClassifier] Error: ${error.response?.data?.error?.message || error.message}`);
-        return buildFallbackResult(message, attachments);
+  try {
+    if (!OPENAI_API_KEY) {
+      logger.warn('[IntentClassifier] OPENAI_API_KEY not set. Using fallback classification.');
+      return buildFallbackResult(message, attachments);
     }
+
+    // Build attachment context string for the classifier
+    const attachmentContext =
+      attachments && attachments.length > 0
+        ? `\nAttachments: ${attachments.map(a => `${a.type || 'file'} (${a.name || 'unnamed'})`).join(', ')}`
+        : '\nAttachments: none';
+
+    const conversationContext = conversationSummary
+      ? `\nRecent conversation context: ${conversationSummary}`
+      : '';
+
+    const userContent = `User Message: "${message}"${attachmentContext}${conversationContext}`;
+
+    logger.info(`[IntentClassifier] Classifying: "${message.substring(0, 60)}..."`);
+
+    const response = await axios.post(
+      'https://api.openai.com/v1/chat/completions',
+      {
+        model: CLASSIFIER_MODEL,
+        messages: [
+          { role: 'system', content: buildClassifierSystemPrompt() },
+          { role: 'user', content: userContent },
+        ],
+        temperature: 0.1,
+        max_completion_tokens: 400,
+        response_format: { type: 'json_object' },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${OPENAI_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        timeout: 10000, // 10s timeout — classifier must be fast
+      }
+    );
+
+    const choices = response.data?.choices;
+    if (!choices || choices.length === 0 || !choices[0]?.message?.content) {
+      logger.error('[IntentClassifier] OpenAI returned empty choices');
+      return buildFallbackResult(message, attachments);
+    }
+
+    const rawContent = choices[0].message.content;
+    let result;
+
+    try {
+      result = JSON.parse(rawContent);
+    } catch (parseErr) {
+      logger.error('[IntentClassifier] JSON parse failed:', rawContent);
+      return buildFallbackResult(message, attachments);
+    }
+
+    // Validate required fields
+    if (!result.intent || !Array.isArray(result.tools)) {
+      logger.warn('[IntentClassifier] Invalid response structure, using fallback');
+      return buildFallbackResult(message, attachments);
+    }
+
+    // Enforce confidence threshold
+    if (result.confidence < 0.5 && result.intent !== 'uncertain') {
+      result.intent = 'uncertain';
+      if (!result.clarification_question) {
+        result.clarification_question =
+          "Could you clarify what you'd like to create? For example: an image, video, audio, or just a text response?";
+      }
+    }
+
+    logger.info(
+      `[IntentClassifier] Result: intent=${result.intent}, confidence=${result.confidence}, tools=[${result.tools.join(', ')}]`
+    );
+    return { ...result, classified: true };
+  } catch (error) {
+    logger.error(
+      `[IntentClassifier] Error: ${error.response?.data?.error?.message || error.message}`
+    );
+    return buildFallbackResult(message, attachments);
+  }
 };
 
 /**
@@ -195,50 +200,97 @@ export const classifyIntent = async (message, attachments = [], conversationSumm
  * Uses simple structural checks (not keyword matching — just attachment presence).
  */
 const buildFallbackResult = (message, attachments = []) => {
-    const hasAttachments = attachments && attachments.length > 0;
-    const hasImage = hasAttachments && attachments.some(a =>
-        a.type === 'image' || a.mimeType?.startsWith('image/')
-    );
-    const hasDocument = hasAttachments && attachments.some(a =>
+  const hasAttachments = attachments && attachments.length > 0;
+  const hasImage =
+    hasAttachments && attachments.some(a => a.type === 'image' || a.mimeType?.startsWith('image/'));
+  const hasDocument =
+    hasAttachments &&
+    attachments.some(
+      a =>
         a.type === 'document' ||
         ['application/pdf', 'application/msword'].some(m => a.mimeType?.startsWith(m))
     );
 
-    if (hasImage) {
-        return buildResult('file_analysis', ['file_analysis'], 'single', 0.6, 'image', false, null, null, 5, 'English', 'FILE_ANALYSIS');
-    }
-    if (hasDocument) {
-        return buildResult('file_analysis', ['file_analysis'], 'single', 0.6, 'document', false, null, null, 5, 'English', 'FILE_ANALYSIS');
-    }
-    return buildResult('normal_chat', ['normal_chat'], 'single', 0.65, 'text', false, null, null, 0, 'English', 'NORMAL_CHAT');
+  if (hasImage) {
+    return buildResult(
+      'file_analysis',
+      ['file_analysis'],
+      'single',
+      0.6,
+      'image',
+      false,
+      null,
+      null,
+      5,
+      'English',
+      'FILE_ANALYSIS'
+    );
+  }
+  if (hasDocument) {
+    return buildResult(
+      'file_analysis',
+      ['file_analysis'],
+      'single',
+      0.6,
+      'document',
+      false,
+      null,
+      null,
+      5,
+      'English',
+      'FILE_ANALYSIS'
+    );
+  }
+  return buildResult(
+    'normal_chat',
+    ['normal_chat'],
+    'single',
+    0.65,
+    'text',
+    false,
+    null,
+    null,
+    0,
+    'English',
+    'NORMAL_CHAT'
+  );
 };
 
 /**
  * Helper to build a structured result object
  */
 const buildResult = (
-    intent, tools, pipelineType, confidence, inputType,
-    requiresAssets, missingAssets, clarificationQuestion,
-    estimatedCredits, detectedLanguage, frontendMode, metadata = {}
+  intent,
+  tools,
+  pipelineType,
+  confidence,
+  inputType,
+  requiresAssets,
+  missingAssets,
+  clarificationQuestion,
+  estimatedCredits,
+  detectedLanguage,
+  frontendMode,
+  metadata = {}
 ) => ({
-    intent,
-    tools,
-    pipeline_type: pipelineType,
-    confidence,
-    input_type: inputType,
-    requires_assets: requiresAssets,
-    missing_assets: missingAssets,
-    clarification_question: clarificationQuestion,
-    estimated_credits: estimatedCredits,
-    detected_language: detectedLanguage,
-    frontend_mode: frontendMode,
-    metadata: {
-        suggested_duration: metadata.suggested_duration || null,
-        suggested_model: metadata.suggested_model || null,
-        output_format: metadata.output_format || null,
-        prompt_enhancement: metadata.prompt_enhancement || null
-    },
-    classified: false // flagged as fallback
+  intent,
+  tools,
+  pipeline_type: pipelineType,
+  confidence,
+  input_type: inputType,
+  requires_assets: requiresAssets,
+  missing_assets: missingAssets,
+  clarification_question: clarificationQuestion,
+  estimated_credits: estimatedCredits,
+  detected_language: detectedLanguage,
+  frontend_mode: frontendMode,
+  metadata: {
+    suggested_duration: metadata.suggested_duration || null,
+    suggested_model: metadata.suggested_model || null,
+    output_format: metadata.output_format || null,
+    prompt_enhancement: metadata.prompt_enhancement || null,
+  },
+  classified: false, // flagged as fallback
 });
 
 export const CONFIDENCE_THRESHOLD_VALUE = CONFIDENCE_THRESHOLD;

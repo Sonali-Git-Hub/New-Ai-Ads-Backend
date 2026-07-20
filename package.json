@@ -7,7 +7,13 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server.js",
-    "dev": "npx nodemon server.js"
+    "dev": "npx nodemon server.js",
+    "lint": "eslint routes/ controllers/ services/ models/ middleware/ middlewares/ utils/ Tools/ server.js --max-warnings=0",
+    "lint:warn": "eslint routes/ controllers/ services/ models/ middleware/ middlewares/ utils/ Tools/ server.js",
+    "lint:fix": "eslint routes/ controllers/ services/ models/ middleware/ middlewares/ utils/ Tools/ server.js --fix",
+    "format": "prettier --write \"{routes,controllers,services,models,middleware,middlewares,utils,Tools}/**/*.js\" server.js",
+    "format:check": "prettier --check \"{routes,controllers,services,models,middleware,middlewares,utils,Tools}/**/*.js\" server.js",
+    "prepare": "husky"
   },
   "keywords": [],
   "author": "",
@@ -67,5 +73,22 @@
   },
   "overrides": {
     "openai": "^6.34.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.7.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-n": "^18.2.2",
+    "eslint-plugin-prettier": "^5.5.6",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.0.8",
+    "prettier": "^3.9.5"
+  },
+  "lint-staged": {
+    "**/*.js": [
+      "eslint --fix",
+      "prettier --write"
+    ]
   }
 }
+

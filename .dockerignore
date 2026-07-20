@@ -1,0 +1,68 @@
+# ============================================================
+# Docker Build Context Exclusions
+# ============================================================
+
+# Git metadata
+.git
+.gitignore
+.gcloudignore
+
+# Dependencies (installed fresh in image)
+node_modules/
+
+# Environment files — NEVER bake into image
+.env
+.env.*
+*.local
+
+# ============================================================
+# SECRETS & CERTIFICATES — MUST NEVER ENTER THE IMAGE
+# ============================================================
+*.p8
+*.cer
+*.key
+*.pem
+*.csr
+AuthKey_*
+apple-pay-*
+apple-pay-cert.cer
+apple-pay-merchant.key
+apple-pay-merchant-public.pem
+apple-pay-merchant-NEW.key
+apple-pay-merchant-NEW.csr
+merchant_id.cer
+
+# ============================================================
+# Dev/scratch files — not needed at runtime
+# ============================================================
+server_output.log
+*.log
+scratch/
+temp/
+test_*.js
+testEndpoint.js
+testLegal.js
+test_analyze.js
+test_auth_debug.js
+test_gen.js
+test_model.js
+test_post.js
+test_rag.js
+test_upload.js
+test_vertex_auth.js
+generation_diff.txt
+dbCheck.js
+fix_broken_asset.js
+generate-apple-pay-csr.js
+generate-csr-node.js
+reset-onboarding.js
+reset_user_subscription.js
+set_cors.js
+setup-apple-pay-certs.js
+whoami.js
+list_collections.js
+v4_signer.js
+APPLE_PAY_SETUP.txt
+APPLE_SIGNIN_DEBUG_GUIDE.md
+APPLE_SIGNIN_FIX_SUMMARY.md
+README_PRICING_INR.md

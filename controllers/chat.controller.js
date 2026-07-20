@@ -16,94 +16,101 @@ import xlsx from 'xlsx';
 import officeParser from 'officeparser';
 import Tesseract from 'tesseract.js';
 
-
 // @desc    Chat with AI
 // @route   POST /api/chat
 // @access  Public (for now)
 export const chat = async (req, res, next) => {
-    try {
-        const { message, conversationId, activeDocContent, systemInstruction, mode, image, document, language } = req.body;
+  try {
+    const {
+      message,
+      conversationId,
+      activeDocContent,
+      systemInstruction,
+      mode,
+      image,
+      document,
+      language,
+    } = req.body;
 
-        if (!message && (!image || image.length === 0) && (!document || document.length === 0)) {
-            return res.status(400).json({ success: false, message: 'Message or attachment is required' });
-        }
-
-        // Try to get user name if authenticated
-        let userName = null;
-        if (req.user && req.user.id) {
-            const user = await User.findById(req.user.id).select('name');
-            if (user && user.name) userName = user.name.split(' ')[0];
-        }
-
-        // 1. Get AI Response (Pass detailed context)
-        const chatResponse = await aiService.chat(message, activeDocContent, {
-            systemInstruction,
-            mode,
-            images: image,
-            documents: document,
-            userName,
-            conversationId,
-            userId: req.user?.id || req.user?._id,
-            language
-        });
-
-        const { text: responseText, isRealTime, sources, suggestions } = chatResponse;
-
-
-        // 2. Persist to DB
-        let conversation;
-        if (conversationId) {
-            conversation = await Conversation.findById(conversationId);
-        }
-
-        if (!conversation) {
-            let titleSourceText = message;
-            if (!titleSourceText) {
-                if (image && image.length > 0) titleSourceText = "Image Analysis Session";
-                else if (document && document.length > 0) titleSourceText = "Document Analysis Session";
-                else titleSourceText = "New Conversation";
-            }
-            
-            const generatedTitle = await aiService.generateConversationTitle(titleSourceText);
-
-            conversation = new Conversation({
-                userId: req.user?.id || req.user?._id || 'admin', // Support dynamic user
-                title: generatedTitle,
-                messages: []
-            });
-        }
-
-        conversation.messages.push({ role: 'user', text: message || "[Attachment Uploaded]" });
-        conversation.messages.push({
-            role: 'assistant',
-            text: responseText,
-            isRealTime: isRealTime || false,
-            sources: sources || [],
-            suggestions: suggestions || []
-        });
-        conversation.lastMessageAt = Date.now();
-        await conversation.save();
-
-        // ✅ Increment chat quota counter (enforces Free plan 100-message limit)
-        const chatUserId = req.user?.id || req.user?._id;
-        if (chatUserId) {
-            incrementQuota(chatUserId, 'chat').catch(e =>
-                logger.warn(`[QuotaSystem] chat increment failed for ${chatUserId}: ${e.message}`)
-            );
-        }
-
-        res.status(200).json({
-            success: true,
-            data: responseText,
-            isRealTime: isRealTime || false,
-            sources: sources || [],
-            suggestions: suggestions || [],
-            conversationId: conversation._id,
-            title: conversation.title
-        });
-    } catch (error) {
-        next(error);
+    if (!message && (!image || image.length === 0) && (!document || document.length === 0)) {
+      return res.status(400).json({ success: false, message: 'Message or attachment is required' });
     }
+
+    // Try to get user name if authenticated
+    let userName = null;
+    if (req.user && req.user.id) {
+      const user = await User.findById(req.user.id).select('name');
+      if (user && user.name) userName = user.name.split(' ')[0];
+    }
+
+    // 1. Get AI Response (Pass detailed context)
+    const chatResponse = await aiService.chat(message, activeDocContent, {
+      systemInstruction,
+      mode,
+      images: image,
+      documents: document,
+      userName,
+      conversationId,
+      userId: req.user?.id || req.user?._id,
+      language,
+    });
+
+    const { text: responseText, isRealTime, sources, suggestions } = chatResponse;
+
+    // 2. Persist to DB
+    let conversation;
+    if (conversationId) {
+      conversation = await Conversation.findById(conversationId);
+    }
+
+    if (!conversation) {
+      let titleSourceText = message;
+      if (!titleSourceText) {
+        if (image && image.length > 0) titleSourceText = 'Image Analysis Session';
+        else if (document && document.length > 0) titleSourceText = 'Document Analysis Session';
+        else titleSourceText = 'New Conversation';
+      }
+
+      const generatedTitle = await aiService.generateConversationTitle(titleSourceText);
+
+      conversation = new Conversation({
+        userId: req.user?.id || req.user?._id || 'admin', // Support dynamic user
+        title: generatedTitle,
+        messages: [],
+      });
+    }
+
+    conversation.messages.push({ role: 'user', text: message || '[Attachment Uploaded]' });
+    conversation.messages.push({
+      role: 'assistant',
+      text: responseText,
+      isRealTime: isRealTime || false,
+      sources: sources || [],
+      suggestions: suggestions || [],
+    });
+    conversation.lastMessageAt = Date.now();
+    await conversation.save();
+
+    // ✅ Increment chat quota counter (enforces Free plan 100-message limit)
+    const chatUserId = req.user?.id || req.user?._id;
+    if (chatUserId) {
+      incrementQuota(chatUserId, 'chat').catch(e =>
+        logger.warn(`[QuotaSystem] chat increment failed for ${chatUserId}: ${e.message}`)
+      );
+    }
+
+    res.status(200).json({
+      success: true,
+      data: responseText,
+      isRealTime: isRealTime || false,
+      sources: sources || [],
+      suggestions: suggestions || [],
+      conversationId: conversation._id,
+      title: conversation.title,
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // @desc    Upload attachment for Chat (Temporary Context)
@@ -211,86 +218,82 @@ export const uploadAttachment = async (req, res, next) => {
     }
 };
 
-
 // @desc    Get all conversations
 // @route   GET /api/chat/history
 // @access  Public
 export const getHistory = async (req, res, next) => {
-    try {
-        const query = { userId: 'admin' };
+  try {
+    const query = { userId: 'admin' };
 
-        if (req.query.search) {
-            const searchRegex = new RegExp(req.query.search, 'i');
-            query.$or = [
-                { title: searchRegex },
-                { 'messages.text': searchRegex }
-            ];
-        }
-
-        const conversations = await Conversation.find(query)
-            .sort({ lastMessageAt: -1 })
-            .select('title lastMessageAt createdAt');
-
-        res.status(200).json({
-            success: true,
-            data: conversations
-        });
-    } catch (error) {
-        next(error);
+    if (req.query.search) {
+      const searchRegex = new RegExp(req.query.search, 'i');
+      query.$or = [{ title: searchRegex }, { 'messages.text': searchRegex }];
     }
+
+    const conversations = await Conversation.find(query)
+      .sort({ lastMessageAt: -1 })
+      .select('title lastMessageAt createdAt');
+
+    res.status(200).json({
+      success: true,
+      data: conversations,
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // @desc    Get specific conversation
 // @route   GET /api/chat/:id
 // @access  Public
 export const getConversation = async (req, res, next) => {
-    try {
-        const conversation = await Conversation.findById(req.params.id);
-        if (!conversation) {
-            return res.status(404).json({ success: false, message: 'Conversation not found' });
-        }
-        res.status(200).json({
-            success: true,
-            data: conversation
-        });
-    } catch (error) {
-        next(error);
+  try {
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+      return res.status(404).json({ success: false, message: 'Conversation not found' });
     }
+    res.status(200).json({
+      success: true,
+      data: conversation,
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // @desc    Delete a conversation
 // @route   DELETE /api/chat/:id
 // @access  Public
 export const deleteConversation = async (req, res, next) => {
-    try {
-        const conversation = await Conversation.findById(req.params.id);
-        if (!conversation) {
-            return res.status(404).json({ success: false, message: 'Conversation not found' });
-        }
-
-        await Conversation.findByIdAndDelete(req.params.id);
-
-        res.status(200).json({
-            success: true,
-            message: 'Conversation deleted'
-        });
-    } catch (error) {
-        next(error);
+  try {
+    const conversation = await Conversation.findById(req.params.id);
+    if (!conversation) {
+      return res.status(404).json({ success: false, message: 'Conversation not found' });
     }
+
+    await Conversation.findByIdAndDelete(req.params.id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Conversation deleted',
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // @desc    Clear all history
 // @route   DELETE /api/chat/history
 // @access  Public
 export const clearHistory = async (req, res, next) => {
-    try {
-        await Conversation.deleteMany({ userId: 'admin' }); // Clear for current user
+  try {
+    await Conversation.deleteMany({ userId: 'admin' }); // Clear for current user
 
-        res.status(200).json({
-            success: true,
-            message: 'History cleared'
-        });
-    } catch (error) {
-        next(error);
-    }
+    res.status(200).json({
+      success: true,
+      message: 'History cleared',
+    });
+  } catch (error) {
+    next(error);
+  }
 };

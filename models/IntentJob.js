@@ -5,23 +5,24 @@ import mongoose from 'mongoose';
  * Tracks async pipeline jobs for long-running tasks (video gen, deep search, etc.)
  * Enables polling via GET /api/intent/job/:jobId
  */
-const intentJobSchema = new mongoose.Schema({
+const intentJobSchema = new mongoose.Schema(
+  {
     jobId: {
-        type: String,
-        required: true,
-        unique: true,
-        index: true
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
     },
     userId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        index: true
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      index: true,
     },
     status: {
-        type: String,
-        enum: ['queued', 'running', 'completed', 'failed', 'partial'],
-        default: 'queued',
-        index: true
+      type: String,
+      enum: ['queued', 'running', 'completed', 'failed', 'partial'],
+      default: 'queued',
+      index: true,
     },
     intent: { type: String, required: true },
     tools: [{ type: String }],
@@ -32,9 +33,9 @@ const intentJobSchema = new mongoose.Schema({
 
     // Progress tracking
     progress: {
-        completed: [{ type: String }],   // Tool names completed
-        running: [{ type: String }],     // Tool names currently running
-        pending: [{ type: String }]      // Tool names not yet started
+      completed: [{ type: String }], // Tool names completed
+      running: [{ type: String }], // Tool names currently running
+      pending: [{ type: String }], // Tool names not yet started
     },
 
     // Results
@@ -55,10 +56,12 @@ const intentJobSchema = new mongoose.Schema({
     completedAt: { type: Date },
     createdAt: { type: Date, default: Date.now, index: true },
     expiresAt: {
-        type: Date,
-        default: () => new Date(Date.now() + 24 * 60 * 60 * 1000) // 24h TTL
-    }
-}, { timestamps: false });
+      type: Date,
+      default: () => new Date(Date.now() + 24 * 60 * 60 * 1000), // 24h TTL
+    },
+  },
+  { timestamps: false }
+);
 
 // Auto-expire jobs after 24 hours (TTL index)
 intentJobSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

@@ -4,65 +4,65 @@ import User from '../models/User.js';
 import multer from 'multer';
 // Assuming there is an isAdmin middleware or we check role
 import {
-    getAdminStats,
-    searchUserByEmail,
-    manualPlanUpgrade,
-    createPlan,
-    updatePlan,
-    deletePlan,
-    getAllPlansAdmin,
-    parseLegalDoc,
-    sendEmailToUser
+  getAdminStats,
+  searchUserByEmail,
+  manualPlanUpgrade,
+  createPlan,
+  updatePlan,
+  deletePlan,
+  getAllPlansAdmin,
+  parseLegalDoc,
+  sendEmailToUser,
 } from '../controllers/adminController.js';
 import {
-    getChatSessionStats,
-    getChatSessions,
-    getChatSessionDetail
+  getChatSessionStats,
+  getChatSessions,
+  getChatSessionDetail,
 } from '../controllers/adminChatSessionController.js';
 import { getAnalytics, getErrorDrillDown } from '../controllers/analyticsController.js';
 import {
-    getAdminBillingStats,
-    getAdminInvoices,
-    getFinanceDashboardStats,
-    getFinanceInvoices,
-    getMonthlyReport,
-    exportInvoicesCSV,
-    triggerRazorpaySync,
+  getAdminBillingStats,
+  getAdminInvoices,
+  getFinanceDashboardStats,
+  getFinanceInvoices,
+  getMonthlyReport,
+  exportInvoicesCSV,
+  triggerRazorpaySync,
 } from '../controllers/adminBillingController.js';
-
-
 
 const router = express.Router();
 
 // Middleware to check if user is admin (authoritative check against DB)
 const isAdmin = async (req, res, next) => {
-    try {
-        if (!req.user || !req.user.id) {
-            return res.status(401).json({ success: false, message: 'Unauthorized' });
-        }
-
-        const PRIMARY_ADMIN_EMAIL = 'admin@uwo24.com';
-
-        // Fast path: if email is already in the JWT payload, check it immediately
-        if (req.user.email === PRIMARY_ADMIN_EMAIL || req.user.role === 'admin') {
-            return next();
-        }
-
-        // DB lookup for role/email verification
-        const user = await User.findById(req.user.id);
-
-        if (user && (user.role === 'admin' || user.email === PRIMARY_ADMIN_EMAIL)) {
-            console.log(`[Admin Access] Granted for ${user.email}`);
-            next();
-        } else {
-            const identEmail = req.user.email || (user && user.email) || req.user.id;
-            console.warn(`[Blocked Access] User ${identEmail} attempted admin access without proper role.`);
-            res.status(403).json({ success: false, message: 'Access denied. Admins only.' });
-        }
-    } catch (error) {
-        console.error('[Admin Auth Error]', error.message);
-        res.status(500).json({ success: false, message: 'Error verifying admin status' });
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
+
+    const PRIMARY_ADMIN_EMAIL = 'admin@uwo24.com';
+
+    // Fast path: if email is already in the JWT payload, check it immediately
+    if (req.user.email === PRIMARY_ADMIN_EMAIL || req.user.role === 'admin') {
+      return next();
+    }
+
+    // DB lookup for role/email verification
+    const user = await User.findById(req.user.id);
+
+    if (user && (user.role === 'admin' || user.email === PRIMARY_ADMIN_EMAIL)) {
+      console.log(`[Admin Access] Granted for ${user.email}`);
+      next();
+    } else {
+      const identEmail = req.user.email || (user && user.email) || req.user.id;
+      console.warn(
+        `[Blocked Access] User ${identEmail} attempted admin access without proper role.`
+      );
+      res.status(403).json({ success: false, message: 'Access denied. Admins only.' });
+    }
+  } catch (error) {
+    console.error('[Admin Auth Error]', error.message);
+    res.status(500).json({ success: false, message: 'Error verifying admin status' });
+  }
 };
 
 const storage = multer.memoryStorage();
@@ -80,10 +80,17 @@ router.put('/plans/:planId', verifyToken, isAdmin, updatePlan);
 router.delete('/plans/:planId', verifyToken, isAdmin, deletePlan);
 
 // Legal Document Parsing
-router.post('/parse-legal-doc', verifyToken, isAdmin, upload.single('file'), (req, res, next) => {
+router.post(
+  '/parse-legal-doc',
+  verifyToken,
+  isAdmin,
+  upload.single('file'),
+  (req, res, next) => {
     console.log(`[Multer Debug] File received: ${req.file ? req.file.originalname : 'NONE'}`);
     next();
-}, parseLegalDoc);
+  },
+  parseLegalDoc
+);
 
 // Chat Session Tracking
 router.get('/chat-sessions/stats', verifyToken, isAdmin, getChatSessionStats);
@@ -99,10 +106,10 @@ router.get('/billing/stats', verifyToken, isAdmin, getAdminBillingStats);
 router.get('/billing/invoices', verifyToken, isAdmin, getAdminInvoices);
 
 // Finance Dashboard (new — rich stats + Razorpay sync)
-router.get('/finance/stats',          verifyToken, isAdmin, getFinanceDashboardStats);
-router.get('/finance/invoices',        verifyToken, isAdmin, getFinanceInvoices);
-router.get('/finance/monthly-report',  verifyToken, isAdmin, getMonthlyReport);
-router.get('/finance/export-csv',      verifyToken, isAdmin, exportInvoicesCSV);
-router.post('/finance/sync-razorpay',  verifyToken, isAdmin, triggerRazorpaySync);
+router.get('/finance/stats', verifyToken, isAdmin, getFinanceDashboardStats);
+router.get('/finance/invoices', verifyToken, isAdmin, getFinanceInvoices);
+router.get('/finance/monthly-report', verifyToken, isAdmin, getMonthlyReport);
+router.get('/finance/export-csv', verifyToken, isAdmin, exportInvoicesCSV);
+router.post('/finance/sync-razorpay', verifyToken, isAdmin, triggerRazorpaySync);
 
 export default router;

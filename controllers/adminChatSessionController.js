@@ -10,7 +10,7 @@ const computeStatus = (lastModified, messageCount) => {
   return 'completed';
 };
 
-const formatDuration = (ms) => {
+const formatDuration = ms => {
   if (!ms || ms <= 0) return '0m';
   const totalSec = Math.floor(ms / 1000);
   const h = Math.floor(totalSec / 3600);
@@ -35,16 +35,16 @@ export const getChatSessionStats = async (req, res) => {
               $cond: {
                 if: { $isArray: '$messages' },
                 then: '$messages',
-                else: []
-              }
-            }
+                else: [],
+              },
+            },
           },
           createdAtMs: {
             $cond: {
               if: { $gt: ['$createdAt', null] },
               then: { $toLong: '$createdAt' },
-              else: null
-            }
+              else: null,
+            },
           },
           lastModifiedMs: {
             $cond: {
@@ -54,10 +54,10 @@ export const getChatSessionStats = async (req, res) => {
                 $cond: {
                   if: { $gt: ['$createdAt', null] },
                   then: { $toLong: '$createdAt' },
-                  else: null
-                }
-              }
-            }
+                  else: null,
+                },
+              },
+            },
           },
           hasError: {
             $gt: [
@@ -71,39 +71,96 @@ export const getChatSessionStats = async (req, res) => {
                         { $in: ['$$msg.role', ['model', 'assistant']] },
                         {
                           $or: [
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Conversion failed'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'conversion failed'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Internal Server Error'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Quota exceeded'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'quota exceeded'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'AISA encountered a system error'] }, -1] }
-                          ]
-                        }
-                      ]
-                    }
-                  }
-                }
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Conversion failed',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'conversion failed',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Internal Server Error',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Quota exceeded',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'quota exceeded',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'AISA encountered a system error',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
               },
-              0
-            ]
+              0,
+            ],
           },
           guestId: 1,
-          userId: 1
-        }
+          userId: 1,
+        },
       },
       {
         $addFields: {
           durationMs: {
             $cond: {
               if: {
-                $and: [
-                  { $ne: ['$lastModifiedMs', null] },
-                  { $ne: ['$createdAtMs', null] }
-                ]
+                $and: [{ $ne: ['$lastModifiedMs', null] }, { $ne: ['$createdAtMs', null] }],
               },
               then: { $subtract: ['$lastModifiedMs', '$createdAtMs'] },
-              else: 0
-            }
+              else: 0,
+            },
           },
           sessionStatus: {
             $cond: {
@@ -118,18 +175,18 @@ export const getChatSessionStats = async (req, res) => {
                       if: {
                         $lt: [
                           { $subtract: [Date.now(), { $ifNull: ['$lastModifiedMs', Date.now()] }] },
-                          thirtyMinutesMs
-                        ]
+                          thirtyMinutesMs,
+                        ],
                       },
                       then: 'active',
-                      else: 'completed'
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+                      else: 'completed',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       {
         $group: {
@@ -143,9 +200,9 @@ export const getChatSessionStats = async (req, res) => {
           abandoned: { $sum: { $cond: [{ $eq: ['$sessionStatus', 'abandoned'] }, 1, 0] } },
           failed: { $sum: { $cond: [{ $eq: ['$sessionStatus', 'failed'] }, 1, 0] } },
           totalGuest: { $sum: { $cond: [{ $ifNull: ['$guestId', false] }, 1, 0] } },
-          totalRegistered: { $sum: { $cond: [{ $ifNull: ['$userId', false] }, 1, 0] } }
-        }
-      }
+          totalRegistered: { $sum: { $cond: [{ $ifNull: ['$userId', false] }, 1, 0] } },
+        },
+      },
     ]);
 
     // Aggregate mode counts separately and quickly
@@ -153,9 +210,9 @@ export const getChatSessionStats = async (req, res) => {
       {
         $group: {
           _id: { $ifNull: ['$detectedMode', 'NORMAL_CHAT'] },
-          count: { $sum: 1 }
-        }
-      }
+          count: { $sum: 1 },
+        },
+      },
     ]);
 
     const modeCounts = {};
@@ -177,10 +234,10 @@ export const getChatSessionStats = async (req, res) => {
           active: result?.active || 0,
           completed: result?.completed || 0,
           abandoned: result?.abandoned || 0,
-          failed: result?.failed || 0
+          failed: result?.failed || 0,
         },
-        modeCounts
-      }
+        modeCounts,
+      },
     });
   } catch (error) {
     console.error('[getChatSessionStats Error]', error);
@@ -198,7 +255,7 @@ export const getChatSessions = async (req, res) => {
       status = '',
       mode = '',
       dateFrom = '',
-      dateTo = ''
+      dateTo = '',
     } = req.query;
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -249,8 +306,8 @@ export const getChatSessions = async (req, res) => {
           from: 'users',
           localField: 'userId',
           foreignField: '_id',
-          as: 'userInfo'
-        }
+          as: 'userInfo',
+        },
       },
       { $unwind: { path: '$userInfo', preserveNullAndEmptyArrays: true } },
 
@@ -263,18 +320,18 @@ export const getChatSessions = async (req, res) => {
               $filter: {
                 input: '$messages',
                 as: 'msg',
-                cond: { $eq: ['$$msg.role', 'user'] }
-              }
-            }
+                cond: { $eq: ['$$msg.role', 'user'] },
+              },
+            },
           },
           aiMessages: {
             $size: {
               $filter: {
                 input: '$messages',
                 as: 'msg',
-                cond: { $in: ['$$msg.role', ['model', 'assistant']] }
-              }
-            }
+                cond: { $in: ['$$msg.role', ['model', 'assistant']] },
+              },
+            },
           },
           hasError: {
             $gt: [
@@ -288,31 +345,88 @@ export const getChatSessions = async (req, res) => {
                         { $in: ['$$msg.role', ['model', 'assistant']] },
                         {
                           $or: [
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Conversion failed'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'conversion failed'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Internal Server Error'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Quota exceeded'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'quota exceeded'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'AISA encountered a system error'] }, -1] }
-                          ]
-                        }
-                      ]
-                    }
-                  }
-                }
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Conversion failed',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'conversion failed',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Internal Server Error',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Quota exceeded',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'quota exceeded',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'AISA encountered a system error',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
               },
-              0
-            ]
+              0,
+            ],
           },
           durationMs: {
-            $subtract: [
-              { $toLong: '$lastModified' },
-              { $toLong: '$createdAt' }
-            ]
+            $subtract: [{ $toLong: '$lastModified' }, { $toLong: '$createdAt' }],
           },
           userName: { $ifNull: ['$userInfo.name', 'Guest'] },
-          userEmail: { $ifNull: ['$userInfo.email', 'N/A'] }
-        }
+          userEmail: { $ifNull: ['$userInfo.email', 'N/A'] },
+        },
       },
 
       // Add computed status
@@ -331,24 +445,21 @@ export const getChatSessions = async (req, res) => {
                       if: {
                         $lt: [
                           {
-                            $subtract: [
-                              new Date(),
-                              { $toDate: '$lastModified' }
-                            ]
+                            $subtract: [new Date(), { $toDate: '$lastModified' }],
                           },
-                          1800000 // 30 minutes in ms
-                        ]
+                          1800000, // 30 minutes in ms
+                        ],
                       },
                       then: 'active',
-                      else: 'completed'
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
+                      else: 'completed',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     ];
 
     // Apply search filter after user lookup
@@ -360,9 +471,9 @@ export const getChatSessions = async (req, res) => {
             { sessionId: searchRegex },
             { userName: searchRegex },
             { userEmail: searchRegex },
-            { title: searchRegex }
-          ]
-        }
+            { title: searchRegex },
+          ],
+        },
       });
     }
 
@@ -400,8 +511,8 @@ export const getChatSessions = async (req, res) => {
         userName: 1,
         userEmail: 1,
         userId: 1,
-        guestId: 1
-      }
+        guestId: 1,
+      },
     });
 
     const sessions = await ChatSession.aggregate(pipeline);
@@ -409,7 +520,7 @@ export const getChatSessions = async (req, res) => {
     // Format duration for display
     const formatted = sessions.map(s => ({
       ...s,
-      duration: formatDuration(s.durationMs)
+      duration: formatDuration(s.durationMs),
     }));
 
     res.status(200).json({
@@ -419,8 +530,8 @@ export const getChatSessions = async (req, res) => {
         total,
         page: parseInt(page),
         limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit))
-      }
+        totalPages: Math.ceil(total / parseInt(limit)),
+      },
     });
   } catch (error) {
     console.error('[getChatSessions Error]', error);
@@ -440,8 +551,8 @@ export const getChatSessionDetail = async (req, res) => {
           from: 'users',
           localField: 'userId',
           foreignField: '_id',
-          as: 'userInfo'
-        }
+          as: 'userInfo',
+        },
       },
       { $unwind: { path: '$userInfo', preserveNullAndEmptyArrays: true } },
       {
@@ -452,18 +563,18 @@ export const getChatSessionDetail = async (req, res) => {
               $filter: {
                 input: '$messages',
                 as: 'msg',
-                cond: { $eq: ['$$msg.role', 'user'] }
-              }
-            }
+                cond: { $eq: ['$$msg.role', 'user'] },
+              },
+            },
           },
           aiMessages: {
             $size: {
               $filter: {
                 input: '$messages',
                 as: 'msg',
-                cond: { $in: ['$$msg.role', ['model', 'assistant']] }
-              }
-            }
+                cond: { $in: ['$$msg.role', ['model', 'assistant']] },
+              },
+            },
           },
           hasError: {
             $gt: [
@@ -477,32 +588,89 @@ export const getChatSessionDetail = async (req, res) => {
                         { $in: ['$$msg.role', ['model', 'assistant']] },
                         {
                           $or: [
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Conversion failed'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'conversion failed'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Internal Server Error'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'Quota exceeded'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'quota exceeded'] }, -1] },
-                            { $ne: [{ $indexOfCP: [{ $ifNull: ['$$msg.content', ''] }, 'AISA encountered a system error'] }, -1] }
-                          ]
-                        }
-                      ]
-                    }
-                  }
-                }
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Conversion failed',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'conversion failed',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Internal Server Error',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'Quota exceeded',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'quota exceeded',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                            {
+                              $ne: [
+                                {
+                                  $indexOfCP: [
+                                    { $ifNull: ['$$msg.content', ''] },
+                                    'AISA encountered a system error',
+                                  ],
+                                },
+                                -1,
+                              ],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
               },
-              0
-            ]
+              0,
+            ],
           },
           durationMs: {
-            $subtract: [
-              { $toLong: '$lastModified' },
-              { $toLong: '$createdAt' }
-            ]
+            $subtract: [{ $toLong: '$lastModified' }, { $toLong: '$createdAt' }],
           },
           userName: { $ifNull: ['$userInfo.name', 'Guest'] },
           userEmail: { $ifNull: ['$userInfo.email', 'N/A'] },
-          userAvatar: '$userInfo.avatar'
-        }
+          userAvatar: '$userInfo.avatar',
+        },
       },
       {
         $addFields: {
@@ -517,21 +685,18 @@ export const getChatSessionDetail = async (req, res) => {
                   else: {
                     $cond: {
                       if: {
-                        $lt: [
-                          { $subtract: [new Date(), { $toDate: '$lastModified' }] },
-                          1800000
-                        ]
+                        $lt: [{ $subtract: [new Date(), { $toDate: '$lastModified' }] }, 1800000],
                       },
                       then: 'active',
-                      else: 'completed'
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
+                      else: 'completed',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     ]);
 
     if (!session) {

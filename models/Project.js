@@ -1,200 +1,226 @@
 import mongoose from 'mongoose';
 
-const projectSchema = new mongoose.Schema({
+const projectSchema = new mongoose.Schema(
+  {
     name: {
-        type: String,
-        required: true,
-        trim: true
+      type: String,
+      required: true,
+      trim: true,
     },
     userId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true,
-        index: true
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
     },
     // --- Basic Case Info ---
     clientName: {
-        type: String,
-        trim: true,
-        default: ''
+      type: String,
+      trim: true,
+      default: '',
     },
     summary: {
-        type: String,
-        trim: true,
-        default: ''
+      type: String,
+      trim: true,
+      default: '',
     },
     // Backward compatibility for existing data
     caseSummary: {
-        type: String,
-        trim: true
+      type: String,
+      trim: true,
     },
     caseType: {
-        type: String,
-        trim: true,
-        default: ''
+      type: String,
+      trim: true,
+      default: '',
     },
     status: {
-        type: String,
-        enum: ['Active', 'Closed', 'Archived'],
-        default: 'Active'
+      type: String,
+      enum: ['Active', 'Closed', 'Archived'],
+      default: 'Active',
     },
     stage: {
-        type: String,
-        enum: ['Pre-litigation', 'Notice', 'Court', 'Judgment', 'Settled'],
-        default: 'Pre-litigation'
+      type: String,
+      enum: ['Pre-litigation', 'Notice', 'Court', 'Judgment', 'Settled'],
+      default: 'Pre-litigation',
     },
     priority: {
-        type: String,
-        enum: ['Low', 'Medium', 'High', 'Urgent', 'Standard'],
-        default: 'Medium'
+      type: String,
+      enum: ['Low', 'Medium', 'High', 'Urgent', 'Standard'],
+      default: 'Medium',
     },
     // --- Parties ---
     opponentName: {
-        type: String,
-        trim: true,
-        default: ''
+      type: String,
+      trim: true,
+      default: '',
     },
-    lawyers: [{
+    lawyers: [
+      {
         name: String,
         role: String,
-        contact: String
-    }],
+        contact: String,
+      },
+    ],
     // --- Case Content ---
-    facts: [{
+    facts: [
+      {
         date: Date,
         event: String,
-        description: String
-    }],
-    legalIssues: [{
-        type: String,
-        trim: true
-    }],
-    reliefGoals: {
+        description: String,
+      },
+    ],
+    legalIssues: [
+      {
         type: String,
         trim: true,
-        default: ''
+      },
+    ],
+    reliefGoals: {
+      type: String,
+      trim: true,
+      default: '',
     },
     // --- Evidence & Documents ---
-    documents: [{
+    documents: [
+      {
         name: String,
         type: { type: String, enum: ['Notice', 'Agreement', 'Proof', 'Filing', 'Other'] },
         url: String,
         tags: [String],
         extractedData: mongoose.Schema.Types.Mixed,
-        uploadDate: { type: Date, default: Date.now }
-    }],
+        uploadDate: { type: Date, default: Date.now },
+      },
+    ],
     evidence: [],
     savedPrecedents: [],
     // --- AI Intelligence & Risk ---
     intelligence: {
-        strengthScore: { type: Number, default: 0 }, // 0-100
-        winProbability: { type: Number, default: 0 }, // 0-100
-        riskLevel: { type: String, enum: ['Low', 'Medium', 'High', 'Critical'], default: 'Medium' },
-        weakPoints: [String],
-        missingEvidence: [String],
-        opponentStrategies: [String],
-        strategyRecommendations: [String]
+      strengthScore: { type: Number, default: 0 }, // 0-100
+      winProbability: { type: Number, default: 0 }, // 0-100
+      riskLevel: { type: String, enum: ['Low', 'Medium', 'High', 'Critical'], default: 'Medium' },
+      weakPoints: [String],
+      missingEvidence: [String],
+      opponentStrategies: [String],
+      strategyRecommendations: [String],
     },
     // --- Tasks & Timeline ---
-    tasks: [{
+    tasks: [
+      {
         title: String,
         description: String,
         status: { type: String, enum: ['Pending', 'In Progress', 'Completed'], default: 'Pending' },
         deadline: Date,
-        priority: String
-    }],
+        priority: String,
+      },
+    ],
     // --- Communication Logs ---
-    communicationLogs: [{
+    communicationLogs: [
+      {
         type: { type: String, enum: ['Call', 'Email', 'Note', 'Meeting'] },
         summary: String,
-        timestamp: { type: Date, default: Date.now }
-    }],
+        timestamp: { type: Date, default: Date.now },
+      },
+    ],
     // --- Legal Research ---
-    research: [{
+    research: [
+      {
         lawName: String,
         section: String,
         description: String,
-        referenceUrl: String
-    }],
+        referenceUrl: String,
+      },
+    ],
     // --- Compatibility/Legacy ---
     isLegalCase: {
-        type: Boolean,
-        default: false
+      type: Boolean,
+      default: false,
     },
-    accused: { // Kept for backward compatibility
-        type: String,
-        trim: true,
-        default: ''
+    accused: {
+      // Kept for backward compatibility
+      type: String,
+      trim: true,
+      default: '',
     },
-    keyIssue: { // Kept for backward compatibility
-        type: String,
-        trim: true,
-        default: ''
+    keyIssue: {
+      // Kept for backward compatibility
+      type: String,
+      trim: true,
+      default: '',
     },
-    importantDates: [{ // Kept for backward compatibility
+    importantDates: [
+      {
+        // Kept for backward compatibility
         label: String,
-        date: Date
-    }],
-    hearings: [{
+        date: Date,
+      },
+    ],
+    hearings: [
+      {
         date: { type: Date, required: false },
         time: String,
         courtName: String,
         location: String,
         notes: String,
-        status: { 
-            type: String, 
-            enum: ['Upcoming', 'Completed', 'Missed'], 
-            default: 'Upcoming' 
-        }
-    }],
+        status: {
+          type: String,
+          enum: ['Upcoming', 'Completed', 'Missed'],
+          default: 'Upcoming',
+        },
+      },
+    ],
     // --- Auto-Generated Case Intelligence Metadata ---
     internalCaseId: {
-        type: String,
-        unique: true,
-        sparse: true
+      type: String,
+      unique: true,
+      sparse: true,
     },
     uuid: {
-        type: String,
-        unique: true,
-        sparse: true
+      type: String,
+      unique: true,
+      sparse: true,
     },
     createdDate: {
-        type: Date,
-        default: Date.now
+      type: Date,
+      default: Date.now,
     },
     lastUpdated: {
-        type: Date,
-        default: Date.now
+      type: Date,
+      default: Date.now,
     },
     createdBy: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
     },
     advocateId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
     },
-    activityLog: [{
+    activityLog: [
+      {
         action: String,
         timestamp: { type: Date, default: Date.now },
-        details: String
-    }],
+        details: String,
+      },
+    ],
     evidenceCount: {
-        type: Number,
-        default: 0
+      type: Number,
+      default: 0,
     },
     searchIndex: {
-        type: String,
-        default: ''
+      type: String,
+      default: '',
     },
     aiSummary: {
-        type: String,
-        default: ''
-    }
-}, { 
+      type: String,
+      default: '',
+    },
+  },
+  {
     timestamps: true,
-    strict: false 
-});
+    strict: false,
+  }
+);
 
 const Project = mongoose.model('Project', projectSchema);
 export default Project;

@@ -11,3 +11,20 @@ src/
 dist/
 # Ignore the frontend folder if it somehow is inside (it shouldn't be, but good practice)
 ../Frontend
+
+# ============================================================
+# SECRETS & CERTIFICATES — NEVER UPLOAD TO CLOUD BUILD
+# ============================================================
+*.p8
+*.cer
+*.key
+*.pem
+*.csr
+AuthKey_*.p8
+apple-pay-*
+merchant_id.cer
+server_output.log
+scratch/
+temp/
+test_*.js
+generation_diff.txt

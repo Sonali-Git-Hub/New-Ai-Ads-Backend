@@ -29,7 +29,6 @@ router.patch('/workspace/:id/plan', socialAgentController.updatePlan);
 
 // POST /api/social-agent/workspace/rapid-testing - Toggle 5-min testing
 
-
 // DELETE /api/social-agent/workspace/:workspaceId - Permanently delete a brand workspace
 router.delete('/workspace/:workspaceId', socialAgentController.deleteWorkspace);
 
@@ -37,13 +36,22 @@ router.delete('/workspace/:workspaceId', socialAgentController.deleteWorkspace);
  * Brand Profile Routes
  */
 // POST /api/social-agent/brand/upload - Upload brand logo and overview document
-router.post('/brand/upload', upload.fields([
-  { name: 'logo', maxCount: 1 }, 
-  { name: 'overview', maxCount: 5 }
-]), creditMiddleware, socialAgentController.uploadBrandAssets);
+router.post(
+  '/brand/upload',
+  upload.fields([
+    { name: 'logo', maxCount: 1 },
+    { name: 'overview', maxCount: 5 },
+  ]),
+  creditMiddleware,
+  socialAgentController.uploadBrandAssets
+);
 
 // POST /api/social-agent/profile/upload-image - Upload user profile picture
-router.post('/profile/upload-image', upload.single('image'), socialAgentController.uploadProfileImage);
+router.post(
+  '/profile/upload-image',
+  upload.single('image'),
+  socialAgentController.uploadProfileImage
+);
 
 // GET /api/social-agent/brand/:workspaceId - Get brand profile for workspace
 router.get('/brand/:workspaceId', socialAgentController.getBrandProfile);
@@ -71,8 +79,6 @@ router.delete('/calendar/entry/:id', socialAgentController.deleteCalendarEntry);
 
 // DELETE /api/social-agent/calendar/clear/:workspaceId - Clear all calendar entries for a workspace
 router.delete('/calendar/clear/:workspaceId', socialAgentController.clearCalendarForWorkspace);
-
-
 
 /**
  * Usage Tracking
@@ -121,7 +127,11 @@ router.get('/assets/:workspaceId', generationController.getAssets);
 router.delete('/assets/:workspaceId', generationController.deleteAllBrandAssets);
 
 // --- Tab-Wise Generation Routes (Stage 3) ---
-router.post('/content/generate/:calendarRowId', creditMiddleware, generationController.generateFromCalendarRow);
+router.post(
+  '/content/generate/:calendarRowId',
+  creditMiddleware,
+  generationController.generateFromCalendarRow
+);
 router.post('/generate/calendar', creditMiddleware, generationController.generateCalendar);
 router.post('/generate/hashtags', generationController.getHashtags);
 router.post('/hashtag-insights', creditMiddleware, generationController.getSocialHashtagInsights);
@@ -134,10 +144,8 @@ router.get('/export/calendar', generationController.exportCalendarExcel);
 // Returns: { jobId } — poll /jobs/:jobId for status & resultAssetId
 router.post('/generate/visual-post', creditMiddleware, generationController.generateVisualPost);
 
-
-
 // --- Previous Legacy Routes (Maintained for compatibility temporarily) ---
 router.post('/inputs', socialAgentController.uploadBrandAssets);
-router.get('/feed', (req, res) => res.json({ success: true, message: "Feed coming soon" }));
+router.get('/feed', (req, res) => res.json({ success: true, message: 'Feed coming soon' }));
 
 export default router;

@@ -1,28 +1,29 @@
 import mongoose from 'mongoose';
 
-
 const messageSchema = new mongoose.Schema({
   id: String,
   role: {
     type: String,
     enum: ['user', 'model', 'assistant'],
-    required: true
+    required: true,
   },
   content: { type: String, required: true },
   timestamp: {
     type: mongoose.Schema.Types.Mixed,
     default: Date.now,
-    set: (v) => {
+    set: v => {
       if (typeof v === 'string') return new Date(v).getTime() || Date.now();
       if (v instanceof Date) return v.getTime();
       return v;
-    }
+    },
   },
-  attachments: [{
-    type: { type: String }, // Flexible type
-    url: String,
-    name: String
-  }],
+  attachments: [
+    {
+      type: { type: String }, // Flexible type
+      url: String,
+      name: String,
+    },
+  ],
   imageUrl: String,
   videoUrl: String,
   conversion: {
@@ -32,65 +33,70 @@ const messageSchema = new mongoose.Schema({
     mimeType: String,
     fileSize: String,
     rawSize: Number,
-    charCount: Number
+    charCount: Number,
   },
   isProcessing: Boolean,
   isRealTime: { type: Boolean, default: false },
-  sources: [{
-    title: String,
-    url: String,
-    description: String
-  }],
+  sources: [
+    {
+      title: String,
+      url: String,
+      description: String,
+    },
+  ],
   agentName: String,
   agentCategory: String,
-  suggestions: [String]
+  suggestions: [String],
 });
 
-const chatSessionSchema = new mongoose.Schema({
-  sessionId: {
-    type: String,
-    required: true,
-    unique: true,
-    index: true
+const chatSessionSchema = new mongoose.Schema(
+  {
+    sessionId: {
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
+    },
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: false,
+      index: true,
+    },
+    guestId: {
+      type: String,
+      index: true,
+      required: false,
+    },
+    title: { type: String, default: 'New Chat' },
+    projectId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Project',
+      index: true,
+      required: false,
+    },
+    messages: [messageSchema],
+    lastModified: { type: Number, default: Date.now },
+    detectedMode: { type: String, default: 'NORMAL_CHAT' },
+    activeTool: { type: String, required: false }, // Stores specific legal tool (e.g. legal_draft_maker)
+    isShared: { type: Boolean, default: false },
+    shareId: { type: String, unique: true, sparse: true, index: true },
+    // ─── AI DUAL ARCHITECTURE: General Chat vs Case Assistant ─────────────────
+    sessionType: {
+      type: String,
+      enum: ['GENERAL', 'CASE'],
+      default: 'GENERAL',
+      index: true,
+    },
+    caseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Project',
+      required: false,
+      index: true,
+    },
   },
-  userId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: false,
-    index: true
-  },
-  guestId: {
-    type: String,
-    index: true,
-    required: false
-  },
-  title: { type: String, default: 'New Chat' },
-  projectId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Project',
-    index: true,
-    required: false
-  },
-  messages: [messageSchema],
-  lastModified: { type: Number, default: Date.now },
-  detectedMode: { type: String, default: 'NORMAL_CHAT' },
-  activeTool: { type: String, required: false }, // Stores specific legal tool (e.g. legal_draft_maker)
-  isShared: { type: Boolean, default: false },
-  shareId: { type: String, unique: true, sparse: true, index: true },
-  // ─── AI DUAL ARCHITECTURE: General Chat vs Case Assistant ─────────────────
-  sessionType: {
-    type: String,
-    enum: ['GENERAL', 'CASE'],
-    default: 'GENERAL',
-    index: true
-  },
-  caseId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Project',
-    required: false,
-    index: true
-  }
-}, { timestamps: true });
+  { timestamps: true }
+);
 
 chatSessionSchema.index({ userId: 1, lastModified: -1 });
 chatSessionSchema.index({ guestId: 1, lastModified: -1 });
@@ -98,4 +104,4 @@ chatSessionSchema.index({ projectId: 1, lastModified: -1 });
 chatSessionSchema.index({ caseId: 1, sessionType: 1, lastModified: -1 }); // Case Assistant compound index
 
 const ChatSession = mongoose.model('ChatSession', chatSessionSchema);
-export default ChatSession
+export default ChatSession;

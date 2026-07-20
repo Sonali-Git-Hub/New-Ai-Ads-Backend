@@ -2,20 +2,20 @@ import { resend } from '../utils/Email.config.js';
 
 // Email configuration from environment variables
 const EMAIL_CONFIG = {
-    service: process.env.EMAIL_SERVICE || 'gmail',
-    user: process.env.EMAIL || process.env.EMAIL_USER || 'verification@ai-mall.in',
-    password: process.env.EMAIL_PASSWORD || 'your-app-password',
-    adminEmail: process.env.ADMIN_EMAIL || 'admin@uwo24.com'
+  service: process.env.EMAIL_SERVICE || 'gmail',
+  user: process.env.EMAIL || process.env.EMAIL_USER || 'verification@ai-mall.in',
+  password: process.env.EMAIL_PASSWORD || 'your-app-password',
+  adminEmail: process.env.ADMIN_EMAIL || 'admin@uwo24.com',
 };
 
 // Send email notification to admin when vendor submits ticket
-export const sendAdminNotification = async (ticket) => {
-    try {
-        await resend.emails.send({
-            from: `AISA™ <${EMAIL_CONFIG.user}>`,
-            to: [EMAIL_CONFIG.adminEmail],
-            subject: `🎫 New Vendor Support Ticket - ${ticket.type}`,
-            html: `
+export const sendAdminNotification = async ticket => {
+  try {
+    await resend.emails.send({
+      from: `AISA™ <${EMAIL_CONFIG.user}>`,
+      to: [EMAIL_CONFIG.adminEmail],
+      subject: `🎫 New Vendor Support Ticket - ${ticket.type}`,
+      html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px;">
                     <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
                         <h1 style="color: white; margin: 0;">AISA Admin</h1>
@@ -48,24 +48,24 @@ export const sendAdminNotification = async (ticket) => {
                         <p style="margin: 5px 0 0 0;">This is an automated notification. Please do not reply to this email.</p>
                     </div>
                 </div>
-            `
-        });
-        console.log('[EMAIL SERVICE] Admin notification sent successfully');
-        return { success: true, message: 'Email sent to admin' };
-    } catch (error) {
-        console.error('[EMAIL SERVICE] Failed to send admin notification:', error);
-        return { success: false, message: error.message };
-    }
+            `,
+    });
+    console.log('[EMAIL SERVICE] Admin notification sent successfully');
+    return { success: true, message: 'Email sent to admin' };
+  } catch (error) {
+    console.error('[EMAIL SERVICE] Failed to send admin notification:', error);
+    return { success: false, message: error.message };
+  }
 };
 
 // Send reply from admin to vendor
 export const sendVendorReply = async (vendorEmail, vendorName, message, ticketId) => {
-    try {
-        await resend.emails.send({
-            from: `AISA™ <${EMAIL_CONFIG.user}>`,
-            to: [vendorEmail],
-            subject: `✉️ Reply from AISA Admin - Ticket #${ticketId.substring(18).toUpperCase()}`,
-            html: `
+  try {
+    await resend.emails.send({
+      from: `AISA™ <${EMAIL_CONFIG.user}>`,
+      to: [vendorEmail],
+      subject: `✉️ Reply from AISA Admin - Ticket #${ticketId.substring(18).toUpperCase()}`,
+      html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px;">
                     <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
                         <h1 style="color: white; margin: 0;">AISA</h1>
@@ -94,26 +94,26 @@ export const sendVendorReply = async (vendorEmail, vendorName, message, ticketId
                         <p style="margin: 5px 0 0 0;">Thank you for being a valued vendor!</p>
                     </div>
                 </div>
-            `
-        });
-        console.log('[EMAIL SERVICE] Vendor reply sent successfully to:', vendorEmail);
-        return { success: true, message: 'Email sent to vendor' };
-    } catch (error) {
-        console.error('[EMAIL SERVICE] Failed to send vendor reply:', error);
-        return { success: false, message: error.message };
-    }
+            `,
+    });
+    console.log('[EMAIL SERVICE] Vendor reply sent successfully to:', vendorEmail);
+    return { success: true, message: 'Email sent to vendor' };
+  } catch (error) {
+    console.error('[EMAIL SERVICE] Failed to send vendor reply:', error);
+    return { success: false, message: error.message };
+  }
 };
 
 /**
  * Send feedback notification to admin
  */
-export const sendFeedbackAdminNotification = async (feedback) => {
-    try {
-        await resend.emails.send({
-            from: `AISA™ <${EMAIL_CONFIG.user}>`,
-            to: [EMAIL_CONFIG.adminEmail],
-            subject: `📢 New User Feedback - ${feedback.type === 'thumbs_up' ? 'Positive' : 'Negative'}`,
-            html: `
+export const sendFeedbackAdminNotification = async feedback => {
+  try {
+    await resend.emails.send({
+      from: `AISA™ <${EMAIL_CONFIG.user}>`,
+      to: [EMAIL_CONFIG.adminEmail],
+      subject: `📢 New User Feedback - ${feedback.type === 'thumbs_up' ? 'Positive' : 'Negative'}`,
+      html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px;">
                     <div style="background: ${feedback.type === 'thumbs_up' ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' : 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)'}; padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
                         <h1 style="color: white; margin: 0;">New Feedback</h1>
@@ -127,14 +127,18 @@ export const sendFeedbackAdminNotification = async (feedback) => {
                             <p style="margin: 10px 0;"><strong style="color: #64748b;">Message ID:</strong> <span style="color: #1e293b;">${feedback.messageId}</span></p>
                         </div>
                         
-                        ${feedback.categories && feedback.categories.length > 0 ? `
+                        ${
+                          feedback.categories && feedback.categories.length > 0
+                            ? `
                             <div style="margin-bottom: 20px;">
                                 <strong style="color: #64748b; font-size: 14px;">Categories:</strong>
                                 <div style="margin-top: 8px;">
                                     ${feedback.categories.map(cat => `<span style="display: inline-block; background: #e2e8f0; color: #475569; padding: 4px 10px; border-radius: 4px; font-size: 12px; margin-right: 5px; margin-bottom: 5px;">${cat}</span>`).join('')}
                                 </div>
                             </div>
-                        ` : ''}
+                        `
+                            : ''
+                        }
                         
                         <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
                             <h3 style="color: #1e293b; margin-top: 0;">Details:</h3>
@@ -147,34 +151,40 @@ export const sendFeedbackAdminNotification = async (feedback) => {
                         <p style="margin: 5px 0 0 0;">This is an automated notification.</p>
                     </div>
                 </div>
-            `
-        });
-        console.log(`[EMAIL SERVICE] Feedback notification sent successfully to ${EMAIL_CONFIG.adminEmail}`);
-        return { success: true, message: 'Email sent to admin' };
-    } catch (error) {
-        console.error('[EMAIL SERVICE] Failed to send feedback email:', error);
-        return { success: false, message: error.message };
-    }
+            `,
+    });
+    console.log(
+      `[EMAIL SERVICE] Feedback notification sent successfully to ${EMAIL_CONFIG.adminEmail}`
+    );
+    return { success: true, message: 'Email sent to admin' };
+  } catch (error) {
+    console.error('[EMAIL SERVICE] Failed to send feedback email:', error);
+    return { success: false, message: error.message };
+  }
 };
 
 /**
  * Send AI CashFlow Report to user
  */
 export const sendCashFlowReport = async (userEmail, userName, stockData, analysis, news) => {
-    const newsHtml = news.map(n => `
+  const newsHtml = news
+    .map(
+      n => `
         <div style="margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #edf2f7;">
             <a href="${n.url}" style="color: #4f46e5; text-decoration: none; font-weight: bold; font-size: 16px;">${n.title}</a>
             <p style="margin: 5px 0; color: #718096; font-size: 14px;">${n.summary}</p>
             <span style="font-size: 12px; color: #a0aec0;">Source: ${n.source} | Sentiment: ${n.overall_sentiment_label}</span>
         </div>
-    `).join('');
+    `
+    )
+    .join('');
 
-    try {
-        await resend.emails.send({
-            from: `AISA™ <${EMAIL_CONFIG.user}>`,
-            to: [userEmail],
-            subject: `📈 AI CashFlow Report – ${stockData.symbol}`,
-            html: `
+  try {
+    await resend.emails.send({
+      from: `AISA™ <${EMAIL_CONFIG.user}>`,
+      to: [userEmail],
+      subject: `📈 AI CashFlow Report – ${stockData.symbol}`,
+      html: `
                 <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 800px; margin: 0 auto; background: #ffffff; color: #2d3748;">
                     <div style="background: linear-gradient(135deg, #1a202c 0%, #2d3748 100%); padding: 40px 20px; text-align: center; color: white;">
                         <h1 style="margin: 0; font-size: 28px; letter-spacing: 1px;">AI CashFlow Report</h1>
@@ -239,26 +249,31 @@ export const sendCashFlowReport = async (userEmail, userName, stockData, analysi
                         </div>
                     </div>
                 </div>
-            `
-        });
-        logger.info(`[EMAIL SERVICE] CashFlow report sent to ${userEmail}`);
-        return { success: true, message: 'Report sent successfully' };
-    } catch (error) {
-        logger.error('[EMAIL SERVICE] Failed to send CashFlow report:', error);
-        return { success: false, message: error.message };
-    }
+            `,
+    });
+    logger.info(`[EMAIL SERVICE] CashFlow report sent to ${userEmail}`);
+    return { success: true, message: 'Report sent successfully' };
+  } catch (error) {
+    logger.error('[EMAIL SERVICE] Failed to send CashFlow report:', error);
+    return { success: false, message: error.message };
+  }
 };
 
 /**
  * Send Shared Chat Link Email
  */
-export const sendShareLinkEmail = async (targetEmail, shareLink, sessionTitle, senderName = "A user") => {
-    try {
-        await resend.emails.send({
-            from: `AISA™ <${EMAIL_CONFIG.user}>`,
-            to: [targetEmail],
-            subject: `🔗 Shared AISA Chat: ${sessionTitle}`,
-            html: `
+export const sendShareLinkEmail = async (
+  targetEmail,
+  shareLink,
+  sessionTitle,
+  senderName = 'A user'
+) => {
+  try {
+    await resend.emails.send({
+      from: `AISA™ <${EMAIL_CONFIG.user}>`,
+      to: [targetEmail],
+      subject: `🔗 Shared AISA Chat: ${sessionTitle}`,
+      html: `
                 <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
                     <div style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); padding: 30px; text-align: center; color: white;">
                         <h1 style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.025em;">AISA Intelligence</h1>
@@ -289,25 +304,25 @@ export const sendShareLinkEmail = async (targetEmail, shareLink, sessionTitle, s
                         <p style="margin: 4px 0 0;">This is an automated share notification based on a user request.</p>
                     </div>
                 </div>
-            `
-        });
-        return { success: true };
-    } catch (error) {
-        console.error('[EMAIL SERVICE] Failed to send share link:', error);
-        return { success: false, error: error.message };
-    }
+            `,
+    });
+    return { success: true };
+  } catch (error) {
+    console.error('[EMAIL SERVICE] Failed to send share link:', error);
+    return { success: false, error: error.message };
+  }
 };
 
 /**
  * Send custom admin email to user
  */
 export const sendAdminToUserEmail = async (userEmail, userName, subject, message) => {
-    try {
-        await resend.emails.send({
-            from: `AISA™ <${EMAIL_CONFIG.user}>`,
-            to: [userEmail],
-            subject: subject || `Message from AISA Admin`,
-            html: `
+  try {
+    await resend.emails.send({
+      from: `AISA™ <${EMAIL_CONFIG.user}>`,
+      to: [userEmail],
+      subject: subject || `Message from AISA Admin`,
+      html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px;">
                     <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px 10px 0 0; text-align: center;">
                         <h1 style="color: white; margin: 0;">AISA™</h1>
@@ -332,26 +347,26 @@ export const sendAdminToUserEmail = async (userEmail, userName, subject, message
                         <p style="margin: 5px 0 0 0;">This email was sent by the system administrator.</p>
                     </div>
                 </div>
-            `
-        });
-        console.log('[EMAIL SERVICE] Admin-to-User email sent successfully to:', userEmail);
-        return { success: true, message: 'Email sent successfully' };
-    } catch (error) {
-        console.error('[EMAIL SERVICE] Failed to send Admin-to-User email:', error);
-        return { success: false, message: error.message };
-     }
- };
- 
- /**
-  * Send Delete Account OTP to User
-  */
- export const sendDeleteAccountOTP = async (userEmail, userName, otp) => {
-     try {
-         await resend.emails.send({
-             from: `AISA™ Security <${EMAIL_CONFIG.user}>`,
-             to: [userEmail],
-             subject: `🔒 Delete Account Verification Code - ${otp}`,
-             html: `
+            `,
+    });
+    console.log('[EMAIL SERVICE] Admin-to-User email sent successfully to:', userEmail);
+    return { success: true, message: 'Email sent successfully' };
+  } catch (error) {
+    console.error('[EMAIL SERVICE] Failed to send Admin-to-User email:', error);
+    return { success: false, message: error.message };
+  }
+};
+
+/**
+ * Send Delete Account OTP to User
+ */
+export const sendDeleteAccountOTP = async (userEmail, userName, otp) => {
+  try {
+    await resend.emails.send({
+      from: `AISA™ Security <${EMAIL_CONFIG.user}>`,
+      to: [userEmail],
+      subject: `🔒 Delete Account Verification Code - ${otp}`,
+      html: `
                  <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px;">
                      <div style="background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); padding: 25px; border-radius: 10px 10px 0 0; text-align: center; color: white;">
                          <h1 style="color: white; margin: 0; font-size: 24px; font-weight: bold;">Account Deletion Request</h1>
@@ -377,12 +392,12 @@ export const sendAdminToUserEmail = async (userEmail, userName, subject, message
                          <p style="margin: 0;">AISA Platform - Security Alerts</p>
                      </div>
                  </div>
-             `
-         });
-         console.log(`[EMAIL SERVICE] Account deletion OTP sent successfully to: ${userEmail}`);
-         return { success: true };
-     } catch (error) {
-         console.error('[EMAIL SERVICE] Failed to send delete account OTP email:', error);
-         return { success: false, message: error.message };
-     }
- };
+             `,
+    });
+    console.log(`[EMAIL SERVICE] Account deletion OTP sent successfully to: ${userEmail}`);
+    return { success: true };
+  } catch (error) {
+    console.error('[EMAIL SERVICE] Failed to send delete account OTP email:', error);
+    return { success: false, message: error.message };
+  }
+};
