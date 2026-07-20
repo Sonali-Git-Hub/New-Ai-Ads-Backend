@@ -147,8 +147,8 @@ const userSchema = new mongoose.Schema(
           permissions: { type: String, enum: ['Read', 'Write', 'ReadWrite'], default: 'Read' },
           connectedAt: { type: Date, default: Date.now },
           tokens: {
-            access_token: String,
-            refresh_token: String,
+            access_token: { type: String, select: false },
+            refresh_token: { type: String, select: false },
             expiry_date: Number,
             email_address: String,
             token_type: String,

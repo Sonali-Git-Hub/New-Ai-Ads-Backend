@@ -2,7 +2,8 @@ import express from 'express';
 import userModel from '../models/User.js';
 import mongoose from 'mongoose';
 import Subscription from '../models/Subscription.js';
-import { verifyToken } from '../middleware/authorization.js';
+import { verifyToken, isOwnerOrAdmin } from '../middleware/authorization.js';
+import { verifyAdmin } from '../middleware/adminAuth.js';
 import Session from '../models/Session.js';
 import { createSession } from '../utils/sessionHelper.js';
 
@@ -375,7 +376,7 @@ route.post('/personalizations/reset', verifyToken, async (req, res) => {
 });
 
 // GET /api/user/all - Admin only, fetch all users with details
-route.get('/all', verifyToken, async (req, res) => {
+route.get('/all', verifyToken, verifyAdmin, async (req, res) => {
   try {
     // DB Down Fallback
     if (mongoose.connection.readyState !== 1) {
@@ -469,7 +470,7 @@ route.post('/unblock/:blockedId', verifyToken, async (req, res) => {
 });
 
 // GET /api/user/:id - Retrieve profile details by ID (MUST be after /all to avoid route conflict)
-route.get('/:id', verifyToken, async (req, res) => {
+route.get('/:id', verifyToken, isOwnerOrAdmin, async (req, res) => {
   try {
     const userId = req.params.id;
 
@@ -495,7 +496,7 @@ route.get('/:id', verifyToken, async (req, res) => {
 });
 
 // PUT /api/user/:id/block - Admin only, block/unblock user
-route.put('/:id/block', verifyToken, async (req, res) => {
+route.put('/:id/block', verifyToken, verifyAdmin, async (req, res) => {
   try {
     const userId = req.params.id;
     const { isBlocked } = req.body; // Expect boolean or toggle if not provided? Best to be explicit.
@@ -523,7 +524,7 @@ route.put('/:id/block', verifyToken, async (req, res) => {
 });
 
 // DELETE /api/user/:id - Delete user (self or by admin)
-route.delete('/:id', verifyToken, async (req, res) => {
+route.delete('/:id', verifyToken, isOwnerOrAdmin, async (req, res) => {
   try {
     const targetUserId = req.params.id;
     const requesterId = req.user.id || req.user._id;

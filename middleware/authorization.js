@@ -71,3 +71,24 @@ export const optionalVerifyToken = (req, res, next) => {
   }
   next();
 };
+
+/**
+ * Middleware to check if requester is owner of the resource or an admin
+ * Expects target userId in req.params.id or req.params.userId
+ */
+export const isOwnerOrAdmin = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  const requesterId = (req.user.id || req.user._id)?.toString();
+  const targetId = (req.params.id || req.params.userId)?.toString();
+  const PRIMARY_ADMIN_EMAIL = 'admin@uwo24.com';
+  const isAdmin = req.user.role === 'admin' || req.user.email === PRIMARY_ADMIN_EMAIL;
+
+  if (isAdmin || (requesterId && targetId && requesterId === targetId)) {
+    return next();
+  }
+
+  return res.status(403).json({ error: 'Forbidden: Access denied' });
+};
