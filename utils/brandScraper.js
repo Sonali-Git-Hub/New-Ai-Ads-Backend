@@ -671,3 +671,31 @@ ${siteContext.substring(0, 8000) || 'No main content found.'}`;
     siteContext: siteContext.substring(0, 8000),
   };
 };
+
+// ─── Brand Asset Agent Stubs ──────────────────────────────────────────────────
+// These are used by brandAssetAgent.controller.js
+
+/**
+ * Discover brand assets (images, fonts, colors) from a website URL.
+ * Delegates to extractBrandMetadata and restructures the result.
+ */
+export const discoverBrandAssets = async (targetUrl) => {
+  const meta = await extractBrandMetadata(targetUrl);
+  return {
+    logoUrl: meta.logoUrl,
+    faviconUrl: meta.faviconUrl,
+    brandColors: meta.brandColors || [],
+    brandName: meta.brandName,
+    description: meta.description,
+    images: [],
+    fonts: [],
+  };
+};
+
+/**
+ * Resolve logo URL with multiple fallback strategies.
+ */
+export const resolveLogoWithFallbacks = async (targetUrl) => {
+  const meta = await extractBrandMetadata(targetUrl);
+  return meta.logoUrl || meta.faviconUrl || null;
+};

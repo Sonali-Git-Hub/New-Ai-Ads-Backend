@@ -69,4 +69,38 @@ const BrandProfileSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-export default mongoose.models.BrandProfile || mongoose.model('BrandProfile', BrandProfileSchema);
+export const BrandProfile = mongoose.models.BrandProfile || mongoose.model('BrandProfile', BrandProfileSchema);
+export default BrandProfile;
+
+// ─── Brand Intelligence Sub-Models ────────────────────────────────────────────
+// Each section is stored as a versioned document linked to a workspace.
+
+const brandSectionMeta = {
+  workspaceId: { type: mongoose.Schema.Types.ObjectId, ref: 'SocialAgentWorkspace', required: true },
+  version:     { type: Number, default: 1 },
+  isCurrent:   { type: Boolean, default: true },
+  isApproved:  { type: Boolean, default: false },
+  aiConfidence:{ type: Number, default: 85 },
+  updatedBy:   { type: String, default: 'system' },
+  regeneratedAt: { type: Date },
+};
+
+const makeSectionModel = (name, extraFields = {}) => {
+  const schema = new mongoose.Schema({ ...brandSectionMeta, ...extraFields }, { timestamps: true, strict: false });
+  return mongoose.models[name] || mongoose.model(name, schema);
+};
+
+export const BrandCompanyInformation = makeSectionModel('BrandCompanyInformation');
+export const BrandIdentity           = makeSectionModel('BrandIdentity');
+export const BrandPersonality        = makeSectionModel('BrandPersonality');
+export const BrandVoice              = makeSectionModel('BrandVoice');
+export const BrandTargetAudience     = makeSectionModel('BrandTargetAudience');
+export const BrandProducts           = makeSectionModel('BrandProducts');
+export const BrandKeywords           = makeSectionModel('BrandKeywords');
+export const BrandContentStrategy    = makeSectionModel('BrandContentStrategy');
+export const BrandCTA                = makeSectionModel('BrandCTA');
+export const BrandSocial             = makeSectionModel('BrandSocial');
+export const BrandCompetitors        = makeSectionModel('BrandCompetitors');
+export const BrandVisualIdentity     = makeSectionModel('BrandVisualIdentity');
+export const BrandSWOT               = makeSectionModel('BrandSWOT');
+export const BrandPreferences        = makeSectionModel('BrandPreferences');
