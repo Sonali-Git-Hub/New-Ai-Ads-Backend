@@ -21,6 +21,8 @@ import { getSmartAvatar, isGeneratedAvatar } from '../utils/avatarHelper.js';
 import { verifyToken } from '../middleware/authorization.js';
 import { createSession } from '../utils/sessionHelper.js';
 import appleSignin from 'apple-signin-auth';
+import { authLimiter, otpLimiter } from '../middleware/rateLimiter.js';
+import logger from '../utils/logger.js';
 
 const router = express.Router();
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -77,7 +79,7 @@ router.get('/signup', (req, res) => {
 });
 
 // ====================== SIGNUP =======================
-router.post('/signup', async (req, res) => {
+router.post('/signup', authLimiter, async (req, res) => {
   try {
     const {
       name,
@@ -194,7 +196,7 @@ router.post('/signup', async (req, res) => {
 });
 
 // ====================== LOGIN =======================
-router.post('/login', async (req, res) => {
+router.post('/login', authLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
 
@@ -1321,7 +1323,7 @@ router.get('/sync-profile', verifyToken, async (req, res) => {
 });
 
 // ====================== FORGOT PASSWORD (OTP) =======================
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', otpLimiter, async (req, res) => {
   try {
     const { email } = req.body;
 
@@ -1336,36 +1338,26 @@ router.post('/forgot-password', async (req, res) => {
     const user = await UserModel.findOne({ email });
 
     if (!user) {
-      fs.appendFileSync(
-        'auth_debug.log',
-        `[${new Date().toISOString()}] User not found: ${email}\n`
-      );
+      logger.info(`[AUTH] Forgot password - user not found`);
       return res.status(404).json({ error: 'User not found with this email' });
     }
 
     // Generate 6-digit OTP
     const otpCode = generateOTP();
 
-    // Store OTP (as is for simple verification)
-    user.resetPasswordToken = otpCode;
-    // Set expire time (15 minutes)
-    user.resetPasswordExpires = Date.now() + 900000;
+    // Store SHA-256 hashed OTP in DB instead of raw string
+    const hashedOtp = crypto.createHash('sha256').update(otpCode).digest('hex');
+    user.resetPasswordToken = hashedOtp;
+    user.resetPasswordExpires = Date.now() + 900000; // 15 minutes
 
     await user.save();
 
-    fs.appendFileSync(
-      'auth_debug.log',
-      `[${new Date().toISOString()}] Sending OTP ${otpCode} to ${email}\n`
-    );
+    logger.info(`[AUTH] Reset OTP generated for user`);
 
     try {
       await sendResetPasswordOTP(user.email, user.name, otpCode);
       res.status(200).json({ message: 'OTP Sent Successfully to your email. Check your inbox.' });
     } catch (err) {
-      fs.appendFileSync(
-        'auth_debug.log',
-        `[${new Date().toISOString()}] Email Error: ${err.message}\n`
-      );
       user.resetPasswordToken = undefined;
       user.resetPasswordExpires = undefined;
       await user.save();
@@ -1379,13 +1371,9 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // ====================== RESET PASSWORD WITH OTP =======================
-router.post('/reset-password-otp', async (req, res) => {
+router.post('/reset-password-otp', authLimiter, async (req, res) => {
   try {
     const { email, otp, newPassword } = req.body;
-    fs.appendFileSync(
-      'auth_debug.log',
-      `[${new Date().toISOString()}] Reset attempt: ${email}, OTP: ${otp}\n`
-    );
 
     // Fail-closed: Reject password reset when database is unavailable.
     if (mongoose.connection.readyState !== 1) {
@@ -1395,17 +1383,19 @@ router.post('/reset-password-otp', async (req, res) => {
       });
     }
 
+    const hashedOtp = crypto
+      .createHash('sha256')
+      .update(otp || '')
+      .digest('hex');
+
     const user = await UserModel.findOne({
       email,
-      resetPasswordToken: otp,
+      resetPasswordToken: hashedOtp,
       resetPasswordExpires: { $gt: Date.now() },
     });
 
     if (!user) {
-      fs.appendFileSync(
-        'auth_debug.log',
-        `[${new Date().toISOString()}] Reset Failed: Invalid/Expired OTP for ${email}\n`
-      );
+      logger.warn(`[AUTH] Reset Password Failed: Invalid or Expired OTP`);
       return res.status(400).json({ error: 'Invalid or expired OTP' });
     }
 
@@ -1418,16 +1408,12 @@ router.post('/reset-password-otp', async (req, res) => {
     user.resetPasswordExpires = undefined;
 
     await user.save();
-    fs.appendFileSync('auth_debug.log', `[${new Date().toISOString()}] Reset Success: ${email}\n`);
+    logger.info(`[AUTH] Password reset successful`);
 
     await sendPasswordChangeSuccessEmail(user.email, user.name);
 
     res.status(200).json({ message: 'Password updated successfully' });
   } catch (err) {
-    fs.appendFileSync(
-      'auth_debug.log',
-      `[${new Date().toISOString()}] Reset Crash: ${err.message}\n`
-    );
     console.error('Reset Password Error:', err);
     res.status(500).json({ error: 'Server error during password reset' });
   }

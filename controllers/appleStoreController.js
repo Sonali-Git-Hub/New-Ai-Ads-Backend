@@ -75,30 +75,29 @@ export const verifyAppleStoreSubscription = async (req, res) => {
       return res.status(400).json({ success: false, message: 'receipt is required.' });
     }
 
-    // 1. Replay Attack & Duplicate Transaction Check (Bypassed for testing / receipt syncing)
-    /*
-        if (transactionId) {
-            const existingSub = await Subscription.findOne({ transactionId });
-            if (existingSub) {
-                console.log(`[AppleStore IAP] Transaction ${transactionId} already processed. Status: ${existingSub.subscriptionStatus}`);
-                
-                // If it is active or grace period, return success directly to complete the flow in mobile client
-                if (['active', 'grace_period'].includes(existingSub.subscriptionStatus)) {
-                    const plan = await Plan.findById(existingSub.planId);
-                    return res.status(200).json({
-                        success: true,
-                        alreadyProcessed: true,
-                        subscription: existingSub,
-                        planKey: plan?.planId || 'Plan_0',
-                        message: '✅ Purchase verified (already processed).'
-                    });
-                }
-            }
-        }
-        */
+    // 1. Replay Attack & Duplicate Transaction Check
+    if (transactionId) {
+      const existingSub = await Subscription.findOne({ transactionId });
+      if (existingSub) {
+        console.log(
+          `[AppleStore IAP] Transaction ${transactionId} already processed. Status: ${existingSub.subscriptionStatus}`
+        );
 
-    // Determine simulation/bypass mode (explicit bypass token)
-    let isSimulationMode = receipt === 'test_bypass_token';
+        if (['active', 'grace_period'].includes(existingSub.subscriptionStatus)) {
+          const plan = await Plan.findById(existingSub.planId);
+          return res.status(200).json({
+            success: true,
+            alreadyProcessed: true,
+            subscription: existingSub,
+            planKey: plan?.planId || 'Plan_0',
+            message: '✅ Purchase verified (already processed).',
+          });
+        }
+      }
+    }
+
+    // Determine simulation mode (only allowed if explicitly enabled in env)
+    let isSimulationMode = process.env.ALLOW_PAYMENT_SIMULATION === 'true';
 
     let resolvedProductId = productId;
     let resolvedTransactionId = transactionId || `ios_mock_${Date.now()}`;

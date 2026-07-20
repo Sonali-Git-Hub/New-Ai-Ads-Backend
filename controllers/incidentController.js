@@ -4,6 +4,7 @@ import ChatSession from '../models/ChatSession.js';
 import User from '../models/User.js';
 import mongoose from 'mongoose';
 import * as incidentService from '../services/incidentService.js';
+import { cacheInvalidate } from '../utils/adminCache.js';
 
 // Public report incident (frontend client reporting)
 export const reportIncident = async (req, res) => {
@@ -288,6 +289,7 @@ export const resolveIncident = async (req, res) => {
     });
 
     await incident.save();
+    cacheInvalidate('analytics');
 
     res.json({ success: true, incident });
   } catch (error) {
@@ -327,11 +329,55 @@ export const updateIncidentStatus = async (req, res) => {
     });
 
     await incident.save();
+    cacheInvalidate('analytics');
 
     res.json({ success: true, incident });
   } catch (error) {
     console.error('[updateIncidentStatus Error]', error);
     res.status(500).json({ success: false, message: 'Failed to update status' });
+  }
+};
+
+// Admin batch resolve all active incidents
+export const resolveAllIncidents = async (req, res) => {
+  try {
+    const actionUser = req.user?.email || 'Admin';
+    const activeQuery = {
+      status: { $in: ['New', 'Open', 'Assigned', 'In Progress', 'Monitoring'] },
+    };
+
+    const result = await Incident.updateMany(activeQuery, {
+      $set: {
+        status: 'Resolved',
+        resolutionSummary: 'Batch resolved via admin dashboard',
+        fixedByName: actionUser,
+        notes: 'Marked resolved by admin request.',
+      },
+      $push: {
+        timeline: {
+          state: 'Resolved',
+          timestamp: new Date(),
+          notes: 'Batch resolved via admin request.',
+        },
+        auditLog: {
+          action: 'Batch-Resolved',
+          timestamp: new Date(),
+          user: actionUser,
+          details: 'All active incidents marked resolved.',
+        },
+      },
+    });
+
+    cacheInvalidate('analytics');
+
+    res.json({
+      success: true,
+      count: result.modifiedCount,
+      message: `Successfully resolved ${result.modifiedCount} active incidents.`,
+    });
+  } catch (error) {
+    console.error('[resolveAllIncidents Error]', error);
+    res.status(500).json({ success: false, message: 'Failed to resolve all incidents' });
   }
 };
 

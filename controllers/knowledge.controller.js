@@ -125,7 +125,9 @@ export const uploadDocument = async (req, res) => {
     // 3. Always Store Metadata (for listing)
     try {
       const chunks = await estimateChunks(fileBuffer, mimeType);
+      const userId = req.user?.id || req.user?._id || null;
       await Knowledge.create({
+        userId,
         filename: originalName,
         gcsUri: gcsUri,
         mimetype: mimeType,
@@ -171,7 +173,9 @@ export const uploadDocument = async (req, res) => {
 // @access  Public
 export const getDocuments = async (req, res) => {
   try {
-    const documents = await Knowledge.find({}).sort({ uploadDate: -1 });
+    const userId = req.user?.id || req.user?._id;
+    const filter = userId ? { $or: [{ userId }, { userId: { $exists: false } }] } : {};
+    const documents = await Knowledge.find(filter).sort({ uploadDate: -1 });
     res.status(200).json({
       success: true,
       data: documents,
@@ -187,9 +191,11 @@ export const getDocuments = async (req, res) => {
 // @access  Public
 export const getKnowledgeList = async (req, res) => {
   try {
-    const documents = await Knowledge.find({}).sort({ uploadDate: -1 });
+    const userId = req.user?.id || req.user?._id;
+    const filter = userId ? { $or: [{ userId }, { userId: { $exists: false } }] } : {};
+    const documents = await Knowledge.find(filter).sort({ uploadDate: -1 });
     const KnowledgeSource = (await import('../models/KnowledgeSource.model.js')).default;
-    const sources = await KnowledgeSource.find({}).sort({ updatedAt: -1 });
+    const sources = await KnowledgeSource.find(filter).sort({ updatedAt: -1 });
 
     // Map sources to a similar structure if needed, or just return both
     res.status(200).json({
@@ -210,7 +216,12 @@ export const getKnowledgeList = async (req, res) => {
 // @access  Public
 export const reindexDocument = async (req, res) => {
   try {
-    const document = await Knowledge.findById(req.params.id);
+    const userId = req.user?.id || req.user?._id;
+    const query = { _id: req.params.id };
+    if (userId && req.user?.role !== 'admin') {
+      query.$or = [{ userId }, { userId: { $exists: false } }];
+    }
+    const document = await Knowledge.findOne(query);
     if (!document) {
       return res.status(404).json({ success: false, message: 'Document not found' });
     }
@@ -253,7 +264,12 @@ export const reindexDocument = async (req, res) => {
 // @access  Public
 export const deleteDocument = async (req, res) => {
   try {
-    const document = await Knowledge.findById(req.params.id);
+    const userId = req.user?.id || req.user?._id;
+    const query = { _id: req.params.id };
+    if (userId && req.user?.role !== 'admin') {
+      query.$or = [{ userId }, { userId: { $exists: false } }];
+    }
+    const document = await Knowledge.findOne(query);
     if (!document) {
       return res.status(404).json({ success: false, message: 'Document not found' });
     }
@@ -285,7 +301,7 @@ export const deleteDocument = async (req, res) => {
       });
     }
 
-    await Knowledge.findByIdAndDelete(req.params.id);
+    await Knowledge.findOneAndDelete(query);
 
     // Reload Vector Store to remove the document context
     await aiService.reloadVectorStore();

@@ -8,6 +8,7 @@ import {
   getIncidentDetails,
   assignIncident,
   resolveIncident,
+  resolveAllIncidents,
   updateIncidentStatus,
   getSessionReplayDetails,
 } from '../controllers/incidentController.js';
@@ -43,6 +44,7 @@ router.post('/report', reportIncident);
 router.get('/', verifyToken, isAdmin, getIncidents);
 router.get('/kpis', verifyToken, isAdmin, getIncidentKPIs);
 router.get('/session-replay/:sessionId', verifyToken, isAdmin, getSessionReplayDetails);
+router.post('/resolve-all', verifyToken, isAdmin, resolveAllIncidents);
 router.get('/:incidentId', verifyToken, isAdmin, getIncidentDetails);
 router.post('/:incidentId/assign', verifyToken, isAdmin, assignIncident);
 router.post('/:incidentId/resolve', verifyToken, isAdmin, resolveIncident);

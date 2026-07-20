@@ -1,92 +1,11 @@
-﻿import express from 'express';
+import express from 'express';
 import { Storage } from '@google-cloud/storage';
-import dns from 'dns/promises';
-import net from 'net';
+import { assertSafeProxyTarget } from '../utils/ssrfGuard.js';
 
 const router = express.Router();
 const storage = new Storage({
   projectId: process.env.GCP_PROJECT_ID,
 });
-
-/**
- * SSRF Protection: Checks if an IP address belongs to a private, loopback,
- * link-local (cloud metadata), or reserved range that should never be
- * reachable from a public proxy endpoint.
- */
-const isPrivateOrReservedIP = ip => {
-  // Normalize IPv6-mapped IPv4 addresses (e.g. ::ffff:127.0.0.1)
-  const normalized = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-
-  if (net.isIPv4(normalized)) {
-    const parts = normalized.split('.').map(Number);
-    const [a, b] = parts;
-    return (
-      a === 10 || // 10.0.0.0/8
-      (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12
-      (a === 192 && b === 168) || // 192.168.0.0/16
-      a === 127 || // 127.0.0.0/8 (loopback)
-      (a === 169 && b === 254) || // 169.254.0.0/16 (link-local / cloud metadata)
-      a === 0 || // 0.0.0.0/8
-      a >= 224 // Multicast & reserved
-    );
-  }
-
-  if (net.isIPv6(normalized)) {
-    const lower = normalized.toLowerCase();
-    return (
-      lower === '::1' || // IPv6 loopback
-      lower.startsWith('fc') || // Unique local
-      lower.startsWith('fd') || // Unique local
-      lower.startsWith('fe80') // Link-local
-    );
-  }
-
-  return false; // Fail-open for unknown format â€” caught below anyway
-};
-
-/**
- * Validates a URL is safe to proxy (no SSRF risk).
- * Resolves DNS and checks all resolved IPs against blocklists.
- * @throws {Error} if the URL is unsafe
- */
-const assertSafeProxyTarget = async urlString => {
-  let parsed;
-  try {
-    parsed = new URL(urlString);
-  } catch {
-    throw new Error('Invalid URL format');
-  }
-
-  const { hostname, protocol } = parsed;
-
-  // Only allow http/https
-  if (!['http:', 'https:'].includes(protocol)) {
-    throw new Error(`Protocol not allowed: ${protocol}`);
-  }
-
-  // Block direct IP specification to private ranges (before DNS resolution)
-  if (net.isIP(hostname) && isPrivateOrReservedIP(hostname)) {
-    throw new Error(`Direct access to private IP blocked: ${hostname}`);
-  }
-
-  // Resolve DNS and check all returned addresses
-  let addresses;
-  try {
-    const result = await dns.lookup(hostname, { all: true });
-    addresses = result.map(r => r.address);
-  } catch {
-    throw new Error(`DNS resolution failed for hostname: ${hostname}`);
-  }
-
-  for (const addr of addresses) {
-    if (isPrivateOrReservedIP(addr)) {
-      console.warn(
-        `[Media Proxy] SSRF attempt blocked: ${urlString} resolved to private IP ${addr}`
-      );
-      throw new Error(`Access to internal network address is not permitted`);
-    }
-  }
-};
 
 /**
  * Proxy media from GCS to bypass client-side CORS/Auth issues when using ADC locally.

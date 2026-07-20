@@ -611,8 +611,9 @@ router.get('/', optionalVerifyToken, identifyGuest, async (req, res) => {
         query.projectId = projectId;
       } else {
         // Default: return all general sessions (no projectId/caseId)
-        query.projectId = { $in: [null, undefined] };
+        query.$or = [{ projectId: null }, { projectId: { $exists: false } }];
       }
+
       // ─────────────────────────────────────────────────────────────────────
 
       sessions = await ChatSession.find(query)

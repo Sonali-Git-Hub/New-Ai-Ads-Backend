@@ -76,10 +76,29 @@ route.get('/', verifyToken, async (req, res) => {
 route.put('/', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
-    const updates = req.body;
 
-    if (!updates || Object.keys(updates).length === 0) {
-      return res.status(400).json({ error: 'No update data provided' });
+    // Explicit field whitelist to prevent privilege escalation (role, credits, founderStatus tampering)
+    const ALLOWED_UPDATE_FIELDS = [
+      'name',
+      'avatar',
+      'personalizations',
+      'settings',
+      'billingDetails',
+      'language',
+      'theme',
+      'phoneNumber',
+      'bio',
+    ];
+
+    const safeUpdates = {};
+    for (const field of ALLOWED_UPDATE_FIELDS) {
+      if (req.body[field] !== undefined) {
+        safeUpdates[field] = req.body[field];
+      }
+    }
+
+    if (Object.keys(safeUpdates).length === 0) {
+      return res.status(400).json({ error: 'No valid update fields provided' });
     }
 
     // DB Down Fallback
@@ -87,12 +106,12 @@ route.put('/', verifyToken, async (req, res) => {
       console.log('[DB] MongoDB unreachable. Simulating user update.');
       return res.status(200).json({
         _id: userId,
-        ...updates,
+        ...safeUpdates,
       });
     }
 
     const user = await userModel
-      .findByIdAndUpdate(userId, updates, { new: true })
+      .findByIdAndUpdate(userId, { $set: safeUpdates }, { new: true, runValidators: true })
       .select('-password');
     if (!user) return res.status(404).json({ error: 'User not found' });
 
