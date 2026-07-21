@@ -1185,9 +1185,15 @@ ${query}
 Answer:`;
 
     const result = await generativeModel.generateContent(prompt);
-    let botText = result.response?.text || result.text || '';
-    if (typeof botText === 'function') {
-      botText = await botText();
+    let botText = '';
+    const response = result.response || result;
+    const candidate = response.candidates?.[0];
+    if (typeof response.text === 'function') {
+      botText = response.text();
+    } else if (candidate?.content?.parts?.[0]?.text) {
+      botText = candidate.content.parts[0].text;
+    } else if (response?.text && typeof response.text === 'string') {
+      botText = response.text;
     }
     if (!botText) {
       botText = 'I encountered an error generating a response from the uploaded documents.';
