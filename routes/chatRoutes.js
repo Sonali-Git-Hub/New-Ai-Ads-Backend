@@ -611,8 +611,9 @@ router.get('/', optionalVerifyToken, identifyGuest, async (req, res) => {
         query.projectId = projectId;
       } else {
         // Default: return all general sessions (no projectId/caseId)
-        query.projectId = { $in: [null, undefined] };
+        query.$or = [{ projectId: null }, { projectId: { $exists: false } }];
       }
+
       // ─────────────────────────────────────────────────────────────────────
 
       sessions = await ChatSession.find(query)
@@ -640,6 +641,20 @@ router.get('/', optionalVerifyToken, identifyGuest, async (req, res) => {
   }
 });
 
+// Helper to strictly verify session ownership
+const verifySessionOwner = (session, userId, guestId) => {
+  if (session.userId) {
+    if (!userId || session.userId.toString() !== userId.toString()) {
+      return false;
+    }
+  } else if (session.guestId) {
+    if (!userId && session.guestId !== guestId) {
+      return false;
+    }
+  }
+  return true;
+};
+
 // --- SESSION HISTORY ---
 router.get('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res) => {
   try {
@@ -653,29 +668,17 @@ router.get('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res) =
     if (!session) return res.status(404).json({ message: 'Session not found' });
 
     // Ownership check
-    if (userId) {
-      const currentUserId = userId.toString();
-      if (session.userId && session.userId.toString() !== currentUserId) {
-        console.warn(
-          `[AUTH] Access denied for user ${currentUserId} on session ${sessionId} owned by ${session.userId}`
-        );
-        return res.status(403).json({ error: 'Access denied' });
-      }
+    if (!verifySessionOwner(session, userId, guestId)) {
+      console.warn(`[AUTH] Access denied for user ${userId || 'guest'} on session ${sessionId}`);
+      return res.status(403).json({ error: 'Access denied' });
+    }
 
-      // Auto-claim unowned sessions if logged in
-      if (!session.userId) {
-        console.log(`[AUTH] User ${currentUserId} claiming unowned guest session ${sessionId}`);
-        session.userId = userId;
-        await session.save();
-        await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
-      }
-    } else if (guestId) {
-      if (session.guestId && session.guestId !== guestId) {
-        console.warn(
-          `[AUTH] Access denied for guest ${guestId} on session ${sessionId} owned by guest ${session.guestId}`
-        );
-        return res.status(403).json({ error: 'Access denied' });
-      }
+    // Auto-claim unowned guest sessions if logged in
+    if (userId && !session.userId && session.guestId) {
+      console.log(`[AUTH] User ${userId} claiming unowned guest session ${sessionId}`);
+      session.userId = userId;
+      await session.save();
+      await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
     }
 
     if (session) {
@@ -735,6 +738,11 @@ router.post('/:sessionId/generate-title', optionalVerifyToken, identifyGuest, as
 
     const session = await ChatSession.findOne({ sessionId });
     if (session) {
+      const userId = req.user?.id || req.user?._id;
+      const guestId = req.guest?.guestId;
+      if (!verifySessionOwner(session, userId, guestId)) {
+        return res.status(403).json({ error: 'Access denied' });
+      }
       session.title = title;
       session.lastModified = Date.now();
       await session.save();
@@ -784,14 +792,8 @@ router.post('/:sessionId/message', optionalVerifyToken, identifyGuest, async (re
         await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
     } else {
       // Ownership check for existing session
-      if (userId) {
-        const currentUserId = userId.toString();
-        if (session.userId && session.userId.toString() !== currentUserId) {
-          return res.status(403).json({ error: 'Access denied' });
-        }
-      } else if (guestId) {
-        if (session.guestId && session.guestId !== guestId)
-          return res.status(403).json({ error: 'Access denied' });
+      if (!verifySessionOwner(session, userId, guestId)) {
+        return res.status(403).json({ error: 'Access denied' });
       }
 
       // Update metadata on existing session if provided
@@ -842,11 +844,8 @@ router.delete(
       if (!session) return res.status(404).json({ error: 'Session not found' });
 
       // Ownership check
-      if (userId) {
-        if (session.userId && session.userId.toString() !== userId)
-          return res.status(403).json({ error: 'Access denied' });
-      } else if (guestId) {
-        if (session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
+      if (!verifySessionOwner(session, userId, guestId)) {
+        return res.status(403).json({ error: 'Access denied' });
       }
 
       await ChatSession.findOneAndUpdate(
@@ -876,11 +875,8 @@ router.patch('/:sessionId/title', optionalVerifyToken, identifyGuest, async (req
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     // Ownership check
-    if (userId) {
-      if (session.userId && session.userId.toString() !== userId)
-        return res.status(403).json({ error: 'Access denied' });
-    } else if (guestId) {
-      if (session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
+    if (!verifySessionOwner(session, userId, guestId)) {
+      return res.status(403).json({ error: 'Access denied' });
     }
 
     session.title = title;
@@ -905,11 +901,8 @@ router.delete('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     // Ownership check
-    if (userId) {
-      if (session.userId && session.userId.toString() !== userId)
-        return res.status(403).json({ error: 'Access denied' });
-    } else if (guestId) {
-      if (session.guestId !== guestId) return res.status(403).json({ error: 'Access denied' });
+    if (!verifySessionOwner(session, userId, guestId)) {
+      return res.status(403).json({ error: 'Access denied' });
     }
 
     await ChatSession.deleteOne({ sessionId });
@@ -933,30 +926,16 @@ router.post('/:sessionId/share', optionalVerifyToken, identifyGuest, async (req,
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     // Ownership check
-    if (userId) {
-      const currentUserId = userId.toString();
-      if (session.userId && session.userId.toString() !== currentUserId) {
-        console.warn(
-          `[SHARE] Access denied for user ${currentUserId} on session ${sessionId} owned by ${session.userId}`
-        );
-        return res.status(403).json({ error: 'Access denied' });
-      }
+    if (!verifySessionOwner(session, userId, guestId)) {
+      console.warn(`[SHARE] Access denied for user ${userId || 'guest'} on session ${sessionId}`);
+      return res.status(403).json({ error: 'Access denied' });
+    }
 
-      // Auto-claim session if unowned
-      if (!session.userId) {
-        console.log(
-          `[SHARE] User ${currentUserId} claiming unowned session ${sessionId} during share`
-        );
-        session.userId = userId;
-        session.guestId = null; // Clean up guest ref
-      }
-    } else if (guestId) {
-      if (session.guestId && session.guestId !== guestId) {
-        console.warn(
-          `[SHARE] Access denied for guest ${guestId} on session ${sessionId} owned by guest ${session.guestId}`
-        );
-        return res.status(403).json({ error: 'Access denied' });
-      }
+    // Auto-claim session if unowned
+    if (userId && !session.userId) {
+      console.log(`[SHARE] User ${userId} claiming unowned session ${sessionId} during share`);
+      session.userId = userId;
+      session.guestId = null;
     }
 
     if (!session.shareId) {
@@ -988,15 +967,8 @@ router.post('/:sessionId/share/email', optionalVerifyToken, identifyGuest, async
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     // Ownership check
-    if (userId) {
-      const currentUserId = userId.toString();
-      if (session.userId && session.userId.toString() !== currentUserId) {
-        return res.status(403).json({ error: 'Access denied' });
-      }
-    } else if (guestId) {
-      if (session.guestId && session.guestId !== guestId) {
-        return res.status(403).json({ error: 'Access denied' });
-      }
+    if (!verifySessionOwner(session, userId, guestId)) {
+      return res.status(403).json({ error: 'Access denied' });
     }
 
     const { sendShareLinkEmail } = await import('../services/emailService.js');

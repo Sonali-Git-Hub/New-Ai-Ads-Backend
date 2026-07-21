@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import { URL } from 'url';
 import { AskVertexRaw } from '../services/vertex.service.js';
 import Vibrant from 'node-vibrant';
+import { assertSafeProxyTarget } from './ssrfGuard.js';
 
 /** Browser-like headers to avoid bot blocking */
 const HEADERS = {
@@ -487,7 +488,9 @@ const crawlBrandContext = async (baseUrl, initialHtml = null) => {
  */
 export const extractBrandMetadata = async targetUrl => {
   const url = normalizeUrl(targetUrl);
+  await assertSafeProxyTarget(url);
   const parsed = new URL(url);
+
   const domain = parsed.hostname.replace('www.', '');
 
   let html = '';

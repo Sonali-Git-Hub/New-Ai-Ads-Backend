@@ -1,6 +1,11 @@
 import mongoose from 'mongoose';
 
 const KnowledgeSchema = new mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    index: true,
+  },
   filename: {
     type: String,
     required: true,

@@ -1,10 +1,13 @@
 import express, { urlencoded } from 'express';
+import helmet from 'helmet';
+import { generalLimiter } from './middleware/rateLimiter.js';
 import dns from 'dns';
 try {
   dns.setServers(['8.8.8.8', '1.1.1.1']);
 } catch (e) {}
 import 'dotenv/config';
 import connectDB from './config/db.js';
+
 import chatRoutes from './routes/chatRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 import agentRoutes from './routes/agentRoutes.js';
@@ -170,9 +173,21 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// Disable Express fingerprinting header & attach Helmet security headers
+app.disable('x-powered-by');
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+  })
+);
+
 app.use(cookieParser());
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use('/api/', generalLimiter);
+
 // app.use(fileUpload()); // Removed to avoid conflict with Multer (New AIBASE)
 
 // Middleware to ensure UTF-8 charset for all JSON API responses

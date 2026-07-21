@@ -89,14 +89,31 @@ export const verifyGooglePlaySubscription = async (req, res) => {
       });
     }
 
-    let billingCycle = 'monthly';
-    let isSimulationMode =
-      !playDeveloperApi ||
-      purchaseToken === 'test_bypass_token' ||
-      process.env.NODE_ENV !== 'production';
+    // 2. Transaction Deduplication Check
+    const tokenToVerify = purchaseToken || receipt || transactionId;
+    if (tokenToVerify) {
+      const existingSub = await Subscription.findOne({
+        $or: [{ razorpayPaymentId: tokenToVerify }, { transactionId: tokenToVerify }],
+      });
+      if (existingSub && existingSub.subscriptionStatus === 'active') {
+        return res.status(409).json({
+          success: false,
+          alreadyProcessed: true,
+          message: 'This Google Play purchase token has already been processed.',
+        });
+      }
+    }
 
-    // 2. Perform Receipt Verification
+    let isSimulationMode = !playDeveloperApi && process.env.ALLOW_PAYMENT_SIMULATION === 'true';
+
+    // 3. Perform Receipt Verification
     if (!isSimulationMode) {
+      if (!playDeveloperApi) {
+        return res.status(503).json({
+          success: false,
+          message: 'Google Play verification service is not configured on server.',
+        });
+      }
       try {
         // Call Google Play Developer API (v2 subscription retrieval)
         const response = await playDeveloperApi.purchases.subscriptionsv2.get({

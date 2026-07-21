@@ -6,6 +6,7 @@ import officeparser from 'officeparser';
 import logger from '../utils/logger.js';
 import * as vertexService from './vertex.service.js';
 import { extractBrandMetadata } from '../utils/brandScraper.js';
+import { assertSafeProxyTarget } from '../utils/ssrfGuard.js';
 
 /**
  * STAGE 1: Data Collection + Normalization
@@ -19,6 +20,7 @@ export const scrapeWebsite = async url => {
   try {
     if (!url) return null;
     const formattedUrl = url.startsWith('http') ? url : `https://${url}`;
+    await assertSafeProxyTarget(formattedUrl);
 
     const { data: html } = await axios.get(formattedUrl, {
       timeout: 10000,

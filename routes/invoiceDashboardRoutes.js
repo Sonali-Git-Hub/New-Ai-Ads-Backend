@@ -3,116 +3,45 @@ import Invoice from '../models/Invoice.js';
 import Subscription from '../models/Subscription.js';
 import Plan from '../models/Plan.js';
 import User from '../models/User.js';
+import { verifyToken } from '../middleware/authorization.js';
+import { verifyAdmin } from '../middleware/adminAuth.js';
 
 const router = express.Router();
 
-router.get('/', async (req, res) => {
-  try {
-    const secret = req.query.secret || req.cookies?.invoice_secret;
-    const dashboardSecret = process.env.INVOICE_DASHBOARD_SECRET || 'aisa_admin_invoice_2026';
-
-    // Check if user is authorized (secret param OR admin user from session/cookie)
-    let isAuthorized = secret === dashboardSecret;
-
-    // If not matching secret, check if they are logged in as admin
-    if (
-      !isAuthorized &&
-      req.user &&
-      (req.user.role === 'admin' || req.user.email === 'admin@uwo24.com')
-    ) {
-      isAuthorized = true;
+router.get(
+  '/',
+  async (req, res, next) => {
+    // Allow passcode authorization if query secret matches explicit env var
+    const envSecret = process.env.INVOICE_DASHBOARD_SECRET;
+    const querySecret = req.query.secret || req.cookies?.invoice_secret;
+    if (envSecret && querySecret === envSecret) {
+      return next();
     }
 
-    if (!isAuthorized) {
-      return res.status(403).send(`
-                <!DOCTYPE html>
-                <html>
-                <head>
-                    <title>Unauthorized - AISA Invoices</title>
-                    <meta name="viewport" content="width=device-width, initial-scale=1">
-                    <style>
-                        body {
-                            background: radial-gradient(circle at center, #0f172a, #020617);
-                            color: #f8fafc;
-                            font-family: 'Inter', system-ui, -apple-system, sans-serif;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            height: 100vh;
-                            margin: 0;
-                        }
-                        .card {
-                            background: rgba(15, 23, 42, 0.45);
-                            backdrop-filter: blur(16px);
-                            border: 1px solid rgba(255, 255, 255, 0.08);
-                            padding: 40px;
-                            border-radius: 24px;
-                            text-align: center;
-                            max-width: 400px;
-                            width: 90%;
-                            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-                        }
-                        h1 { font-size: 24px; font-weight: 800; margin-bottom: 8px; color: #f43f5e; }
-                        p { font-size: 14px; color: #94a3b8; line-height: 1.6; margin-bottom: 24px; }
-                        input {
-                            width: 100%;
-                            padding: 12px 16px;
-                            background: rgba(255,255,255,0.05);
-                            border: 1px solid rgba(255,255,255,0.1);
-                            border-radius: 12px;
-                            color: white;
-                            box-sizing: border-box;
-                            font-size: 14px;
-                            margin-bottom: 16px;
-                            text-align: center;
-                            outline: none;
-                        }
-                        input:focus { border-color: #6366f1; }
-                        button {
-                            width: 100%;
-                            padding: 12px;
-                            background: #6366f1;
-                            border: none;
-                            color: white;
-                            font-weight: bold;
-                            border-radius: 12px;
-                            cursor: pointer;
-                            transition: background 0.2s;
-                        }
-                        button:hover { background: #4f46e5; }
-                    </style>
-                </head>
-                <body>
-                    <div class="card">
-                        <h1>Access Denied</h1>
-                        <p>This dashboard is secure. Please enter the passcode to view the invoices.</p>
-                        <form method="GET" action="">
-                            <input type="password" name="secret" placeholder="Enter Passcode" required />
-                            <button type="submit">Authenticate</button>
-                        </form>
-                    </div>
-                </body>
-                </html>
-            `);
-    }
+    // Otherwise, require JWT verifyToken + verifyAdmin
+    verifyToken(req, res, () => {
+      verifyAdmin(req, res, next);
+    });
+  },
+  async (req, res) => {
+    try {
+      // Fetch invoices
+      const invoices = await Invoice.find({})
+        .populate('userId', 'name email')
+        .populate({
+          path: 'subscriptionId',
+          populate: { path: 'planId', select: 'planName' },
+        })
+        .sort({ createdAt: -1 });
 
-    // Fetch invoices
-    const invoices = await Invoice.find({})
-      .populate('userId', 'name email')
-      .populate({
-        path: 'subscriptionId',
-        populate: { path: 'planId', select: 'planName' },
-      })
-      .sort({ createdAt: -1 });
+      // Calculate statistics
+      const totalInvoices = invoices.length;
+      const totalPaid = invoices.reduce((acc, inv) => acc + (inv.totalAmount || 0), 0);
+      const totalBase = invoices.reduce((acc, inv) => acc + (inv.baseAmount || 0), 0);
+      const totalGst = invoices.reduce((acc, inv) => acc + (inv.gstAmount || 0), 0);
 
-    // Calculate statistics
-    const totalInvoices = invoices.length;
-    const totalPaid = invoices.reduce((acc, inv) => acc + (inv.totalAmount || 0), 0);
-    const totalBase = invoices.reduce((acc, inv) => acc + (inv.baseAmount || 0), 0);
-    const totalGst = invoices.reduce((acc, inv) => acc + (inv.gstAmount || 0), 0);
-
-    // Generate dashboard HTML
-    const html = `
+      // Generate dashboard HTML
+      const html = `
         <!DOCTYPE html>
         <html>
         <head>
@@ -552,12 +481,13 @@ router.get('/', async (req, res) => {
         </body>
         </html>
         `;
-    res.setHeader('Content-Type', 'text/html');
-    res.status(200).send(html);
-  } catch (error) {
-    console.error('[DASHBOARD ERROR]', error);
-    res.status(500).send(`Server Error: ${error.message}`);
+      res.setHeader('Content-Type', 'text/html');
+      res.status(200).send(html);
+    } catch (error) {
+      console.error('[DASHBOARD ERROR]', error);
+      res.status(500).send(`Server Error: ${error.message}`);
+    }
   }
-});
+);
 
 export default router;

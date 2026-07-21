@@ -7,36 +7,55 @@ import userModel from '../models/User.js';
  */
 export const verifyAdmin = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization;
+    let userId = req.user?.id || req.user?._id;
+    let userRole = req.user?.role;
+    let userEmail = req.user?.email;
 
-    if (!authHeader) {
-      return res.status(401).json({ error: 'No token provided' });
-    }
+    // If req.user is not yet populated by upstream middleware, extract and verify token
+    if (!userId) {
+      let token = null;
+      if (req.headers.authorization) {
+        token = req.headers.authorization.split(' ')[1];
+      } else if (req.cookies?.token) {
+        token = req.cookies.token;
+      }
 
-    const token = authHeader.split(' ')[1];
+      if (!token || token === 'undefined' || token === 'null') {
+        return res.status(401).json({ error: 'No token provided' });
+      }
 
-    if (!token) {
-      return res.status(401).json({ error: 'Invalid token format' });
-    }
-
-    // Verify JWT token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    // Fetch user from database
-    const user = await userModel.findById(decoded.id);
-
-    if (!user) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-
-    // Check if user is admin (email or role check)
-    const PRIMARY_ADMIN_EMAIL = 'admin@uwo24.com';
-    if (user.role === 'admin' || user.email === PRIMARY_ADMIN_EMAIL) {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      userId = decoded.id || decoded._id;
+      userRole = decoded.role;
+      userEmail = decoded.email;
       req.user = decoded;
+    }
+
+    if (!userId) {
+      return res.status(401).json({ error: 'Invalid token payload' });
+    }
+
+    const PRIMARY_ADMIN_EMAIL = 'admin@uwo24.com';
+
+    // Verify user role in DB if connected
+    const user = await userModel.findById(userId);
+
+    if (user) {
+      userRole = user.role;
+      userEmail = user.email;
       req.adminUser = user;
-      next();
+    }
+
+    const isAdmin =
+      userRole === 'admin' || (userEmail && userEmail.toLowerCase() === PRIMARY_ADMIN_EMAIL);
+
+    if (isAdmin) {
+      return next();
     } else {
-      return res.status(403).json({ error: 'Access denied. Admin only.' });
+      console.warn(
+        `[ADMIN AUTH DENIED] User ${userEmail || userId} (role: ${userRole}) attempted admin access.`
+      );
+      return res.status(403).json({ error: 'Access denied. Admin access required.' });
     }
   } catch (error) {
     console.error(`[ADMIN AUTH ERROR] ${error.message}`);
