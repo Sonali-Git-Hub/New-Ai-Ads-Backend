@@ -210,7 +210,7 @@ router.post('/login', authLimiter, async (req, res) => {
     }
 
     // Find user
-    const user = await UserModel.findOne({ email });
+    const user = await UserModel.findOne({ email }).select('+password');
     if (!user) {
       return res.status(401).json({ error: 'Account not found with this email' });
     }
@@ -1433,7 +1433,7 @@ router.post('/reset-password-email', async (req, res) => {
     }
 
     // Find user
-    const user = await UserModel.findOne({ email });
+    const user = await UserModel.findOne({ email }).select('+password');
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }

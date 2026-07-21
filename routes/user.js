@@ -23,16 +23,8 @@ route.get('/', verifyToken, async (req, res) => {
     const userId = req.user.id || req.user._id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    // DB Down Fallback
     if (mongoose.connection.readyState !== 1) {
-      console.log('[DB] MongoDB unreachable. Returning demo user data.');
-      return res.status(200).json({
-        _id: userId,
-        name: req.user.name || 'Demo User',
-        email: req.user.email || 'demo@aisa.in',
-        role: 'user',
-        personalizations: {},
-      });
+      return res.status(503).json({ error: 'Database unavailable. Please try again later.' });
     }
 
     let user = await userModel.findById(userId);
@@ -43,16 +35,7 @@ route.get('/', verifyToken, async (req, res) => {
       }
     }
     if (!user) {
-      const isKnownAdmin = req.user.email === 'admin@uwo24.com';
-      console.warn(`[GET USER] User ${userId} not found in DB. Returning fallback user.`);
-      return res.status(200).json({
-        _id: userId,
-        name: req.user.name || (isKnownAdmin ? 'ADMIN' : 'AISA User'),
-        email: req.user.email || 'user@aisa.in',
-        role: isKnownAdmin ? 'admin' : 'user',
-        credits: 0,
-        personalizations: {},
-      });
+      return res.status(404).json({ error: 'User not found' });
     }
 
     // --- NEW: Self-healing Avatar logic ---
@@ -102,13 +85,8 @@ route.put('/', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'No valid update fields provided' });
     }
 
-    // DB Down Fallback
     if (mongoose.connection.readyState !== 1) {
-      console.log('[DB] MongoDB unreachable. Simulating user update.');
-      return res.status(200).json({
-        _id: userId,
-        ...safeUpdates,
-      });
+      return res.status(503).json({ error: 'Database unavailable. Please try again later.' });
     }
 
     const user = await userModel
@@ -135,10 +113,8 @@ route.put('/personalizations', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Invalid personalization data' });
     }
 
-    // DB Down Fallback
     if (mongoose.connection.readyState !== 1) {
-      console.log('[DB] MongoDB unreachable. Returning demo response for personalization.');
-      return res.status(200).json(personalizations); // Simulate success for demo mode
+      return res.status(503).json({ error: 'Database unavailable. Please try again later.' });
     }
 
     const user = await userModel.findById(userId);
@@ -186,15 +162,8 @@ route.put('/profile', verifyToken, async (req, res) => {
     const { name } = req.body;
     if (!name) return res.status(400).json({ error: 'Name is required' });
 
-    // DB Down Fallback - Allow "Offline" updates to succeed for the session
     if (mongoose.connection.readyState !== 1) {
-      console.log('[DB] MongoDB unreachable. Simulating profile update.');
-      return res.status(200).json({
-        _id: userId,
-        name: name,
-        email: req.user.email || 'demo@aisa.in',
-        role: 'user',
-      });
+      return res.status(503).json({ error: 'Database unavailable. Please try again later.' });
     }
 
     const user = await userModel
@@ -355,10 +324,8 @@ route.post('/personalizations/reset', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
 
-    // DB Down Fallback
     if (mongoose.connection.readyState !== 1) {
-      console.log('[DB] MongoDB unreachable. Resetting to defaults (localStorage only).');
-      return res.status(200).json({});
+      return res.status(503).json({ error: 'Database unavailable. Please try again later.' });
     }
 
     const user = await userModel.findById(userId);
@@ -378,18 +345,16 @@ route.post('/personalizations/reset', verifyToken, async (req, res) => {
 // GET /api/user/all - Admin only, fetch all users with details
 route.get('/all', verifyToken, verifyAdmin, async (req, res) => {
   try {
-    // DB Down Fallback
     if (mongoose.connection.readyState !== 1) {
-      return res.status(500).json({ error: 'Database not connected. Cannot fetch all users.' });
+      return res.status(503).json({ error: 'Database unavailable. Cannot fetch all users.' });
     }
 
-    // Fetch ALL users except admins (role !== 'admin')
     const users = await userModel
       .find({
         role: { $ne: 'admin' },
         email: { $ne: 'admin@uwo24.com' }, // exclude primary admin
       })
-      .select('-password')
+      .select('-password -providerId -verificationCode -deleteAccountOtp')
       .sort({ createdAt: -1 }); // newest users first
 
     const spendMap = {};
@@ -474,14 +439,8 @@ route.get('/:id', verifyToken, isOwnerOrAdmin, async (req, res) => {
   try {
     const userId = req.params.id;
 
-    // Return dummy data in case MongoDB is not connected
     if (mongoose.connection.readyState !== 1) {
-      return res.status(200).json({
-        _id: userId,
-        name: 'AISA Member',
-        email: 'member@aisa.in',
-        avatar: '',
-      });
+      return res.status(503).json({ error: 'Database unavailable. Please try again later.' });
     }
 
     const user = await userModel.findById(userId).select('name email avatar role');
@@ -529,18 +488,12 @@ route.delete('/:id', verifyToken, isOwnerOrAdmin, async (req, res) => {
     const targetUserId = req.params.id;
     const requesterId = req.user.id || req.user._id;
 
-    // DB Down Fallback
     if (mongoose.connection.readyState !== 1) {
-      console.log('[DB] MongoDB unreachable. Simulating account deletion (Demo Mode).');
-      return res.json({ message: 'Account deleted successfully (Demo Mode)', id: targetUserId });
+      return res.status(503).json({ error: 'Database unavailable. Please try again later.' });
     }
 
     // Validate ObjectId to prevent CastError
     if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
-      // If it's a demo ID from the mock login (like "demo-user-123"), treat as success
-      if (targetUserId.startsWith('demo-')) {
-        return res.json({ message: 'Account deleted successfully (Demo Mode)', id: targetUserId });
-      }
       return res.status(400).json({ error: 'Invalid user ID format' });
     }
 
