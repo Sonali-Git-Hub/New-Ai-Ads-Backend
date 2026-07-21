@@ -2,6 +2,7 @@ import User from '../models/User.js';
 import Subscription from '../models/Subscription.js';
 import Plan from '../models/Plan.js';
 import SupportTicket from '../models/SupportTicket.js';
+import Invoice from '../models/Invoice.js';
 import { sendAdminToUserEmail } from '../services/emailService.js';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -18,35 +19,45 @@ export const getAdminStats = async (req, res) => {
       subscriptionStatus: 'active',
     });
 
-    // Revenue calculation: Sum of plan prices for all successful/active paid subscriptions
-    // Note: Joining with Plan model to get the current price at the time of calculation
-    const revenueAggregation = await Subscription.aggregate([
-      { $match: { subscriptionStatus: 'active', paymentId: { $exists: true, $ne: '' } } },
-      {
-        $lookup: {
-          from: 'plans',
-          localField: 'planId',
-          foreignField: '_id',
-          as: 'planDetails',
+    // Unified Revenue Calculation (Single source of truth: captured Invoices, matching Finance Tab)
+    const invoiceCount = await Invoice.countDocuments({ paymentStatus: 'captured' });
+    let totalRevenue = 0;
+
+    if (invoiceCount > 0) {
+      const revenueAgg = await Invoice.aggregate([
+        { $match: { paymentStatus: 'captured' } },
+        { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+      ]);
+      totalRevenue = revenueAgg.length > 0 ? revenueAgg[0].total : 0;
+    } else {
+      const revenueAggregation = await Subscription.aggregate([
+        { $match: { subscriptionStatus: 'active', paymentId: { $exists: true, $ne: '' } } },
+        {
+          $lookup: {
+            from: 'plans',
+            localField: 'planId',
+            foreignField: '_id',
+            as: 'planDetails',
+          },
         },
-      },
-      { $unwind: '$planDetails' },
-      {
-        $group: {
-          _id: null,
-          total: {
-            $sum: {
-              $cond: [
-                { $eq: ['$billingCycle', 'yearly'] },
-                '$planDetails.priceYearly',
-                '$planDetails.priceMonthly',
-              ],
+        { $unwind: '$planDetails' },
+        {
+          $group: {
+            _id: null,
+            total: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$billingCycle', 'yearly'] },
+                  '$planDetails.priceYearly',
+                  '$planDetails.priceMonthly',
+                ],
+              },
             },
           },
         },
-      },
-    ]);
-    const totalRevenue = revenueAggregation.length > 0 ? revenueAggregation[0].total : 0;
+      ]);
+      totalRevenue = revenueAggregation.length > 0 ? revenueAggregation[0].total : 0;
+    }
 
     // Tool usage analytics from UserQuota
     const UserQuota = (await import('../models/UserQuota.js')).default;
