@@ -8,12 +8,15 @@ const UploadAssetSchema = new mongoose.Schema({
   },
   assetType: {
     type: String,
-    enum: ['logo', 'overview', 'calendar', 'reference_image', 'generated_content'],
   },
-  gcsUrl: { type: String, required: true },
+  gcsUrl: { type: String },
   fileName: { type: String, required: true },
   mimeType: { type: String },
-  uploadedAt: { type: Date, default: Date.now },
+  isDiscovered: { type: Boolean, default: false },
+  isApproved: { type: Boolean, default: false },
+  meta: { type: mongoose.Schema.Types.Mixed },
+}, {
+  timestamps: true
 });
 
 export default mongoose.models.UploadAsset || mongoose.model('UploadAsset', UploadAssetSchema);
