@@ -824,7 +824,7 @@ INPUT CONTEXT:
     const response = await vertexService.AskVertexRaw(prompt, {
       maxOutputTokens: 200,
       temperature: 0.8,
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
     });
 
     const parsed = safeParseLLMJson(response, { suggestions: [] });
@@ -860,7 +860,7 @@ Title:`;
     const title = await vertexService.AskVertexRaw(fullPrompt, {
       maxOutputTokens: 50,
       temperature: 0.1,
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
     });
 
     // Log raw response

@@ -863,7 +863,7 @@ ${logoBase64 ? '6' : '3'}. Choose a contrasting color (e.g., white text on dark 
     let response;
     let retryCount = 0;
     const maxRetries = 3;
-    let currentModel = 'gemini-3.1-flash-image-preview';
+    let currentModel = 'gemini-3.1-flash-image';
 
     while (true) {
       try {
@@ -897,7 +897,7 @@ ${logoBase64 ? '6' : '3'}. Choose a contrasting color (e.g., white text on dark 
         if (retryCount < maxRetries && (isQuotaError || isTimeout)) {
           retryCount++;
           // Fallback to pro after first failure if it's struggling
-          currentModel = 'gemini-3-pro-image-preview';
+          currentModel = 'gemini-3-pro-image';
           console.warn(
             `    [VisualOverlay] ⚠️  Generation failed (${isTimeout ? 'Timeout' : 'Quota 429'}). Retrying ${retryCount}/${maxRetries} with fallback model ${currentModel} after ${retryCount * 4}s...`
           );

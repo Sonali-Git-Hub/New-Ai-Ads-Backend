@@ -302,7 +302,7 @@ router.post('/', optionalVerifyToken, identifyGuest, async (req, res) => {
                 activeModel
               );
             },
-            { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
+            { modelId: reqModelId || 'gemini-3.5-flash', enhance: true }
           );
 
           if (pipelineResult.url) {
@@ -353,7 +353,7 @@ router.post('/', optionalVerifyToken, identifyGuest, async (req, res) => {
                   activeModel
                 );
               },
-              { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
+              { modelId: reqModelId || 'gemini-3.5-flash', enhance: true }
             );
 
             if (pipelineResult.url) {
