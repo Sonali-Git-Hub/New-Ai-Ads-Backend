@@ -548,6 +548,17 @@ export const saveDiscoveredAssets = async (req, res) => {
       }
     }
 
+    // Sync onboarding completed to true since they finished assets setup
+    try {
+      const { default: SocialAgentWorkspace } = await import('../models/SocialAgentWorkspace.js');
+      await SocialAgentWorkspace.findByIdAndUpdate(workspaceId, {
+        $set: { 'onboarding.completed': true, lastAccessedAt: new Date() }
+      });
+      console.log(`[AssetAgent] Marked onboarding as completed for workspace ${workspaceId}`);
+    } catch (wsErr) {
+      console.error(`[AssetAgent] Failed updating onboarding status:`, wsErr.message);
+    }
+
     console.log(`[AssetAgent] Saved ${savedCount} approved assets for workspace ${workspaceId}`);
     return res.json({ success: true, saved: savedCount });
   } catch (err) {
