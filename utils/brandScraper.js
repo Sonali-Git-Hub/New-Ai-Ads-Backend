@@ -538,9 +538,26 @@ export const extractBrandMetadata = async targetUrl => {
 
   // 3. Logo discovery
   console.log(`[Scraper] Starting logo discovery for ${url}...`);
-  const logoUrl = findBestLogoUrl($, url);
-  if (logoUrl) console.log(`[Scraper] Found best logo candidate: ${logoUrl}`);
-  else console.warn(`[Scraper] No logo candidate found for ${url}`);
+  let logoUrl = null;
+
+  // Try Clearbit Logo API first for a crisp, high-quality brand logo
+  try {
+    const clearbitUrl = `https://logo.clearbit.com/${domain}`;
+    console.log(`[Scraper] Checking Clearbit Logo API: ${clearbitUrl}`);
+    const clearbitCheck = await axios.head(clearbitUrl, { timeout: 3000 });
+    if (clearbitCheck.status === 200) {
+      logoUrl = clearbitUrl;
+      console.log(`[Scraper] Crisp logo found via Clearbit: ${logoUrl}`);
+    }
+  } catch (e) {
+    console.log(`[Scraper] Clearbit logo lookup failed or not found, falling back to page scraper.`);
+  }
+
+  if (!logoUrl) {
+    logoUrl = findBestLogoUrl($, url);
+    if (logoUrl) console.log(`[Scraper] Found best logo candidate: ${logoUrl}`);
+    else console.warn(`[Scraper] No logo candidate found for ${url}`);
+  }
 
   const faviconUrl = resolveToAbsolute(
     $('link[rel="icon"]').first().attr('href') ||
@@ -586,8 +603,6 @@ export const extractBrandMetadata = async targetUrl => {
       return true;
     })
     .slice(0, 5);
-
-  // No hardcoded fallback here. If empty, the AI enrichment step will suggest colors.
 
   // 5. Crawl site for richer text context
   const siteContext = await crawlBrandContext(url, html);
@@ -695,7 +710,8 @@ export const discoverBrandAssets = async (targetUrl) => {
 /**
  * Resolve logo URL with multiple fallback strategies.
  */
-export const resolveLogoWithFallbacks = async (targetUrl) => {
+export const resolveLogoWithFallbacks = async (first, second) => {
+  const targetUrl = typeof first === 'string' ? first : second;
   const meta = await extractBrandMetadata(targetUrl);
   return meta.logoUrl || meta.faviconUrl || null;
 };
