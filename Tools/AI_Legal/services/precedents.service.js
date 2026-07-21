@@ -109,7 +109,7 @@ const searchExternal = async query => {
 
     const extractionResponse = await vertexService.AskVertexRaw(extractionPrompt, {
       isJson: true,
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
       temperature: 0,
     });
 
@@ -270,7 +270,7 @@ const processPrecedentWithAI = async (caseData, context = null, language = 'Engl
 
   try {
     const response = await vertexService.AskVertexRaw(prompt, {
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
       temperature: 0.1,
       isJson: true,
     });
@@ -403,7 +403,7 @@ export const processPrecedentsBatchWithAI = async (
   try {
     logger.info(`[Precedents] Starting batch AI processing for ${candidates.length} candidates.`);
     const response = await vertexService.AskVertexRaw(prompt, {
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
       temperature: 0.1,
       isJson: true,
       maxOutputTokens: 8192, // Ensure enough space for all reports
@@ -529,7 +529,7 @@ export const analyzePrecedent = async (
 
   try {
     const response = await vertexService.AskVertexRaw(prompt, {
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
       temperature: 0.2,
     });
 

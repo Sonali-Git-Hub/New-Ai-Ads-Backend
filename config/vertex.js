@@ -20,7 +20,7 @@ if (fs.existsSync(envPath)) {
     const envContent = fs.readFileSync(envPath, 'utf8');
     const envConfig = dotenv.parse(envContent);
     projectId = envConfig.GCP_PROJECT_ID;
-    
+
     // Synchronize process.env to ensure other parts of the application also see it as undefined/removed
     if (!projectId) {
       delete process.env.GCP_PROJECT_ID;
@@ -33,7 +33,7 @@ if (fs.existsSync(envPath)) {
 }
 
 // Use GCP_LOCATION env var so all services (RAG, Gemini calls) use the same region
-const location = "asia-south1";
+const location = 'asia-south1';
 const keyFilePath = path.join(__dirname, '../google_cloud_credentials.json');
 
 let genAI;
@@ -55,7 +55,7 @@ else if (projectId) {
       vertexAI = new VertexAI({
         project: projectId,
         location: location,
-        googleAuthOptions: { keyFilename: keyFilePath }
+        googleAuthOptions: { keyFilename: keyFilePath },
       });
       console.log('✅ Vertex AI initialized with service account keyfile');
     } else {
@@ -69,14 +69,16 @@ else if (projectId) {
     useVertexAI = false;
   }
 } else {
-  console.error("❌ Error: Neither GEMINI_API_KEY nor GCP_PROJECT_ID found in environment variables.");
+  console.error(
+    '❌ Error: Neither GEMINI_API_KEY nor GCP_PROJECT_ID found in environment variables.'
+  );
 }
 
 import { getConfig, getFullSystemInstruction } from '../services/configService.js';
 
 // Model name - Set strictly to user's explicit request
 
-export const modelName = "gemini-2.5-flash";
+export const modelName = 'gemini-3.5-flash';
 
 /**
  * Dynamic System Instruction Getter
@@ -133,7 +135,7 @@ export const generativeModel = (() => {
 export const genAIInstance = (() => {
   if (useVertexAI && vertexAI) {
     return {
-      getGenerativeModel: (options) => vertexAI.getGenerativeModel(options)
+      getGenerativeModel: options => vertexAI.getGenerativeModel(options),
     };
   }
   return genAI || null;

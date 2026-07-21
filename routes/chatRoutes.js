@@ -302,7 +302,7 @@ router.post('/', optionalVerifyToken, identifyGuest, async (req, res) => {
                 activeModel
               );
             },
-            { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
+            { modelId: reqModelId || 'gemini-3.5-flash', enhance: true }
           );
 
           if (pipelineResult.url) {
@@ -353,7 +353,7 @@ router.post('/', optionalVerifyToken, identifyGuest, async (req, res) => {
                   activeModel
                 );
               },
-              { modelId: reqModelId || 'gemini-2.5-flash', enhance: true }
+              { modelId: reqModelId || 'gemini-3.5-flash', enhance: true }
             );
 
             if (pipelineResult.url) {
@@ -774,11 +774,18 @@ router.post('/:sessionId/message', optionalVerifyToken, identifyGuest, async (re
     let session = await ChatSession.findOne({ sessionId });
 
     if (!session) {
-      // Create new session if it doesn't exist
+      // Unauthenticated external requests (like raw Python scripts) cannot write arbitrary new sessions to DB
+      if (!userId) {
+        return res.status(401).json({
+          error: 'Authentication required to create persistent chat sessions in database',
+        });
+      }
+
+      // Create new session if it doesn't exist for logged in user
       session = new ChatSession({
         sessionId,
-        userId: userId || null,
-        guestId: guestId || null,
+        userId: userId,
+        guestId: null,
         projectId:
           req.body.projectId === 'default' || req.body.projectId === 'all'
             ? null
@@ -788,8 +795,7 @@ router.post('/:sessionId/message', optionalVerifyToken, identifyGuest, async (re
         activeTool: req.body.activeTool || null,
         messages: [],
       });
-      if (userId)
-        await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
+      await userModel.findByIdAndUpdate(userId, { $addToSet: { chatSessions: session._id } });
     } else {
       // Ownership check for existing session
       if (!verifySessionOwner(session, userId, guestId)) {

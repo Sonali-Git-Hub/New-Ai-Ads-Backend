@@ -361,38 +361,40 @@ OUTPUT ONLY this JSON (no markdown):
   }
 };
 
-
-
 export const generateContentForSpecificRow = async (workspaceId, entryId, brandMetadata = null) => {
-  logger.info(`[GenerationService] Initializing specific row generation: EntryID=${entryId}, WorkspaceID=${workspaceId}`);
-
+  logger.info(
+    `[GenerationService] Initializing specific row generation: EntryID=${entryId}, WorkspaceID=${workspaceId}`
+  );
 
   const brand = await BrandProfile.findOne({ workspaceId });
   const entry = await CalendarEntry.findById(entryId);
   const usage = await PlanUsage.findOne({ workspaceId });
 
-
   if (!entry) {
     logger.error(`[GenerationService] Critical failure: Missing calendar row for ${entryId}`);
-    throw new Error("Calendar entry missing for generation");
+    throw new Error('Calendar entry missing for generation');
   }
 
   const mergedBrand = {
     companyName: brand?.companyName || brandMetadata?.companyName || 'Your Brand',
     website: brand?.website || brandMetadata?.website || '',
-    extractedBrandSummary: brand?.extractedBrandSummary || brand?.companyOverviewText || brandMetadata?.overview || '',
+    extractedBrandSummary:
+      brand?.extractedBrandSummary || brand?.companyOverviewText || brandMetadata?.overview || '',
     companyOverviewText: brand?.companyOverviewText || brandMetadata?.overview || '',
     toneOfVoice: brand?.toneOfVoice || brandMetadata?.toneOfVoice || 'Professional',
     targetIndustry: brand?.targetIndustry || brandMetadata?.targetIndustry || '',
     targetAudience: brand?.targetAudience || brandMetadata?.targetAudience || '',
     contentObjective: brand?.contentObjective || brandMetadata?.contentObjective || '',
     brandColors: brand?.brandColors || [],
-    structuredIdentity: brand?.structuredIdentity || {}
+    structuredIdentity: brand?.structuredIdentity || {},
   };
 
   logger.debug(`[GenerationService] Distilling brand context for: ${mergedBrand.companyName}`);
-  const brandContext = await callLLM('context_distillation', PROMPTS.CONTEXT_DISTILLATION(mergedBrand), workspaceId);
-
+  const brandContext = await callLLM(
+    'context_distillation',
+    PROMPTS.CONTEXT_DISTILLATION(mergedBrand),
+    workspaceId
+  );
 
   logger.info(`[GenerationService] Synthesizing copy for entry: ${entry.title || entry.id}`);
   const copyOutput = await callLLM(
@@ -669,15 +671,15 @@ const applyVisualOverlays = async (
   const overlayStart = Date.now();
 
   try {
-
     let rawImageUrl = imageUrl;
     if (rawImageUrl.includes('/api/media/proxy?url=')) {
       rawImageUrl = decodeURIComponent(rawImageUrl.split('url=')[1]);
     }
 
     let imageData, imageMime;
-    const isGcsUrl = rawImageUrl.startsWith('gs://') || rawImageUrl.includes('storage.googleapis.com');
-    
+    const isGcsUrl =
+      rawImageUrl.startsWith('gs://') || rawImageUrl.includes('storage.googleapis.com');
+
     if (isGcsUrl) {
       console.log(`    [VisualOverlay] 📥 Downloading base image via GCS SDK...`);
       const gcsResult = await downloadFromGCS(rawImageUrl);
@@ -685,11 +687,13 @@ const applyVisualOverlays = async (
       imageMime = gcsResult.contentType.split(';')[0].trim().toLowerCase();
     } else {
       console.log(`    [VisualOverlay] 📥 Downloading base image via HTTP...`);
-      const imageResponse = await axios.get(rawImageUrl, { responseType: 'arraybuffer', timeout: 45000 });
+      const imageResponse = await axios.get(rawImageUrl, {
+        responseType: 'arraybuffer',
+        timeout: 45000,
+      });
       imageData = imageResponse.data;
       imageMime = toImageMime(imageResponse.headers['content-type']);
     }
-
 
     if (!imageData || imageData.byteLength < 100) {
       console.warn(
@@ -700,8 +704,9 @@ const applyVisualOverlays = async (
 
     const imageBase64 = Buffer.from(imageData).toString('base64');
 
-    console.log(`    [VisualOverlay] 📦 Image downloaded: ${imageData.byteLength} bytes | MIME: ${imageMime}`);
-
+    console.log(
+      `    [VisualOverlay] 📦 Image downloaded: ${imageData.byteLength} bytes | MIME: ${imageMime}`
+    );
 
     // 2. Download the brand logo as base64 (if available)
     let logoBase64 = null;
@@ -892,7 +897,7 @@ ${logoBase64 ? '6' : '3'}. Choose a contrasting color (e.g., white text on dark 
     let response;
     let retryCount = 0;
     const maxRetries = 3;
-    let currentModel = 'gemini-3.1-flash-image-preview';
+    let currentModel = 'gemini-3.1-flash-image';
 
     while (true) {
       try {
@@ -926,7 +931,7 @@ ${logoBase64 ? '6' : '3'}. Choose a contrasting color (e.g., white text on dark 
         if (retryCount < maxRetries && (isQuotaError || isTimeout)) {
           retryCount++;
           // Fallback to pro after first failure if it's struggling
-          currentModel = 'gemini-3-pro-image-preview';
+          currentModel = 'gemini-3-pro-image';
           console.warn(
             `    [VisualOverlay] ⚠️  Generation failed (${isTimeout ? 'Timeout' : 'Quota 429'}). Retrying ${retryCount}/${maxRetries} with fallback model ${currentModel} after ${retryCount * 4}s...`
           );
@@ -1468,7 +1473,7 @@ Output ONLY a raw JSON array (no markdown, no explanation) like this:
   return asset;
 };
 
-const getImageBase64 = async (url) => {
+const getImageBase64 = async url => {
   try {
     if (url.includes('/uploads/')) {
       const filename = url.split('/uploads/').pop();
@@ -1487,7 +1492,13 @@ const getImageBase64 = async (url) => {
   }
 };
 
-const generateSinglePlatformPost = async (workspaceId, singlePlatform, payload, brand, imageContextBlock) => {
+const generateSinglePlatformPost = async (
+  workspaceId,
+  singlePlatform,
+  payload,
+  brand,
+  imageContextBlock
+) => {
   const {
     contentType,
     targetAudience,
@@ -1498,18 +1509,23 @@ const generateSinglePlatformPost = async (workspaceId, singlePlatform, payload, 
     contentLength,
     cta,
     enhancements,
-    userId
+    userId,
   } = payload;
 
   // 1. Fallback to Brand Profile if user didn't specify in the wizard
-  const finalTone = (tone && tone.length > 0) ? tone : brand?.toneOfVoice;
-  const toneStr = Array.isArray(finalTone) ? finalTone.join(', ') : (finalTone || 'Professional');
+  const finalTone = tone && tone.length > 0 ? tone : brand?.toneOfVoice;
+  const toneStr = Array.isArray(finalTone) ? finalTone.join(', ') : finalTone || 'Professional';
 
-  const finalAudience = (targetAudience && targetAudience.length > 0) ? targetAudience : brand?.targetAudience;
-  const audienceStr = Array.isArray(finalAudience) ? finalAudience.join(', ') : (finalAudience || 'General Audience');
+  const finalAudience =
+    targetAudience && targetAudience.length > 0 ? targetAudience : brand?.targetAudience;
+  const audienceStr = Array.isArray(finalAudience)
+    ? finalAudience.join(', ')
+    : finalAudience || 'General Audience';
 
-  const brandDesc = brand ? (brand.extractedBrandSummary || brand.companyOverviewText || '') : '';
-  const brandContext = brand ? `Name: ${brand.companyName || 'Brand'}, Industry: ${brand.targetIndustry || 'General'}, Description: ${brandDesc}` : 'No brand profile set';
+  const brandDesc = brand ? brand.extractedBrandSummary || brand.companyOverviewText || '' : '';
+  const brandContext = brand
+    ? `Name: ${brand.companyName || 'Brand'}, Industry: ${brand.targetIndustry || 'General'}, Description: ${brandDesc}`
+    : 'No brand profile set';
 
   const systemPrompt = `
     You are an expert Social Media Copywriter, growth marketer, and AI prompt engineer.
@@ -1573,12 +1589,19 @@ const generateSinglePlatformPost = async (workspaceId, singlePlatform, payload, 
 
   // Map length / type to model type
   let type = 'image';
-  if ((contentType && contentType.toLowerCase().includes('carousel')) || contentLength === 'Carousel' || contentLength === 'Thread') {
+  if (
+    (contentType && contentType.toLowerCase().includes('carousel')) ||
+    contentLength === 'Carousel' ||
+    contentLength === 'Thread'
+  ) {
     type = 'carousel';
   }
 
   // Map platform to lowercase for the enum
-  const normPlatform = (singlePlatform || 'instagram').toLowerCase().replace(' (x)', '').replace(' community', '');
+  const normPlatform = (singlePlatform || 'instagram')
+    .toLowerCase()
+    .replace(' (x)', '')
+    .replace(' community', '');
 
   const post = await GeneratedPost.create({
     workspaceId,
@@ -1592,11 +1615,15 @@ const generateSinglePlatformPost = async (workspaceId, singlePlatform, payload, 
     variations: copyOutput.variations || [],
     status: 'draft',
     scheduledDate: new Date(),
-    dateString: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    dateString: new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }),
   });
 
   const shouldGenerateImage = enhancements?.generateImagePrompt !== false;
-  
+
   let logoUrl = brand?.logoUrl || null;
   let baseImageUrl = null;
   let finalImageUrl = null;
@@ -1604,47 +1631,76 @@ const generateSinglePlatformPost = async (workspaceId, singlePlatform, payload, 
   if (shouldGenerateImage) {
     if (uploadedFiles && uploadedFiles.length > 0) {
       const firstFile = uploadedFiles[0];
-      const isLogo = firstFile.filename?.toLowerCase().includes('logo') || 
-                     description.toLowerCase().includes('logo');
-                     
-      const promptText = copyOutput.imagePrompt || `A professional high-quality social media ad for ${singlePlatform}. ${description}`;
-      
+      const isLogo =
+        firstFile.filename?.toLowerCase().includes('logo') ||
+        description.toLowerCase().includes('logo');
+
+      const promptText =
+        copyOutput.imagePrompt ||
+        `A professional high-quality social media ad for ${singlePlatform}. ${description}`;
+
       if (isLogo) {
         logoUrl = firstFile.url;
         try {
           console.log(`[ManualGen] Uploaded file identified as logo. Generating AI background...`);
-          baseImageUrl = await generateImageFromPrompt(promptText, null, '1:1', 'gemini-3.1-flash-image-preview');
+          baseImageUrl = await generateImageFromPrompt(
+            promptText,
+            null,
+            '1:1',
+            'gemini-3.1-flash-image-preview'
+          );
         } catch (err) {
           console.error(`[ManualGen] Imagen background generation failed: ${err.message}`);
         }
       } else {
         try {
-          console.log(`[ManualGen] Uploaded file used as Image-to-Image reference. Converting to base64...`);
+          console.log(
+            `[ManualGen] Uploaded file used as Image-to-Image reference. Converting to base64...`
+          );
           const base64 = await getImageBase64(firstFile.url);
           if (base64) {
             console.log(`[ManualGen] Executing Image-to-Image edit with reference image...`);
-            baseImageUrl = await generateImageFromPrompt(promptText, base64, '1:1', 'gemini-2.5-flash-image');
+            baseImageUrl = await generateImageFromPrompt(
+              promptText,
+              base64,
+              '1:1',
+              'gemini-2.5-flash-image'
+            );
           } else {
-            console.warn(`[ManualGen] Base64 conversion failed, falling back to raw uploaded image as background`);
+            console.warn(
+              `[ManualGen] Base64 conversion failed, falling back to raw uploaded image as background`
+            );
             baseImageUrl = firstFile.url;
           }
         } catch (err) {
-          console.error(`[ManualGen] Image-to-Image pipeline failed: ${err.message}. Falling back to raw uploaded image.`);
+          console.error(
+            `[ManualGen] Image-to-Image pipeline failed: ${err.message}. Falling back to raw uploaded image.`
+          );
           baseImageUrl = firstFile.url;
         }
       }
     } else {
-      const promptText = copyOutput.imagePrompt || `A professional high-quality social media ad for ${singlePlatform}. ${description}`;
+      const promptText =
+        copyOutput.imagePrompt ||
+        `A professional high-quality social media ad for ${singlePlatform}. ${description}`;
       try {
         console.log(`[ManualGen] Generating AI background...`);
-        baseImageUrl = await generateImageFromPrompt(promptText, null, '1:1', 'gemini-3.1-flash-image-preview');
+        baseImageUrl = await generateImageFromPrompt(
+          promptText,
+          null,
+          '1:1',
+          'gemini-3.1-flash-image-preview'
+        );
       } catch (err) {
         console.error(`[ManualGen] Imagen background generation failed: ${err.message}`);
       }
     }
 
     // Use the base image directly
-    finalImageUrl = baseImageUrl || logoUrl || "https://storage.googleapis.com/social_media_agent_assets/mock/ai_post.png";
+    finalImageUrl =
+      baseImageUrl ||
+      logoUrl ||
+      'https://storage.googleapis.com/social_media_agent_assets/mock/ai_post.png';
 
     const asset = await GeneratedAsset.create({
       postId: post._id,
@@ -1654,8 +1710,15 @@ const generateSinglePlatformPost = async (workspaceId, singlePlatform, payload, 
       gcsUrl: finalImageUrl,
       mimeType: 'image/png',
       fileSize: 0,
-      metadata: type === 'carousel' ? { slides: [{ imageUrl: finalImageUrl }, { imageUrl: finalImageUrl }] } : {},
-      dateString: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      metadata:
+        type === 'carousel'
+          ? { slides: [{ imageUrl: finalImageUrl }, { imageUrl: finalImageUrl }] }
+          : {},
+      dateString: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
     });
 
     post.primaryAssetId = asset._id;
@@ -1669,9 +1732,13 @@ export const generateManualPost = async (workspaceId, payload) => {
   const { platform, uploadedFiles } = payload;
   const brand = await BrandProfile.findOne({ workspaceId });
 
-  const platformsList = typeof platform === 'string'
-    ? platform.split(',').map(p => p.trim()).filter(Boolean)
-    : [platform];
+  const platformsList =
+    typeof platform === 'string'
+      ? platform
+          .split(',')
+          .map(p => p.trim())
+          .filter(Boolean)
+      : [platform];
 
   // --- IMAGE CONTEXT ENRICHMENT (Run once globally for all selected platforms) ---
   let imageContextBlock = '';
@@ -1693,23 +1760,35 @@ export const generateManualPost = async (workspaceId, payload) => {
     - Suggested Social Category: ${visionData.socialCategory || 'General'}
     
     IMPORTANT: Use the above image context to write a post that describes or promotes what is shown in the image. The hook, captions, and CTA should directly reference the visual content of the image.`;
-        console.log(`[ManualGen] Vision AI analysis successful. Injecting image context into prompt.`);
+        console.log(
+          `[ManualGen] Vision AI analysis successful. Injecting image context into prompt.`
+        );
       } catch (visionErr) {
-        console.warn(`[ManualGen] Vision AI analysis failed (non-critical): ${visionErr.message}. Proceeding without image context.`);
+        console.warn(
+          `[ManualGen] Vision AI analysis failed (non-critical): ${visionErr.message}. Proceeding without image context.`
+        );
       }
     }
   }
 
   if (platformsList.length === 1) {
-    return await generateSinglePlatformPost(workspaceId, platformsList[0], payload, brand, imageContextBlock);
+    return await generateSinglePlatformPost(
+      workspaceId,
+      platformsList[0],
+      payload,
+      brand,
+      imageContextBlock
+    );
   }
 
   // Generate for all platforms in parallel
   const posts = await Promise.all(
-    platformsList.map(p => generateSinglePlatformPost(workspaceId, p, payload, brand, imageContextBlock))
+    platformsList.map(p =>
+      generateSinglePlatformPost(workspaceId, p, payload, brand, imageContextBlock)
+    )
   );
 
   return posts;
-};;
+};
 
 // const mockMediaGeneration = async () => "https://storage.googleapis.com/social_media_agent_assets/mock/ai_post.png"; // Removed for isolation

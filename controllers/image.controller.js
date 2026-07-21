@@ -16,11 +16,11 @@ import axios from 'axios';
 // ------------------------------------------------------------------
 const GEMINI_IMAGE_MODELS = [
   'gemini-2.5-flash-image',
-  'gemini-3.1-flash-image-preview',
-  'gemini-3-pro-image-preview',
+  'gemini-3.1-flash-image',
+  'gemini-3-pro-image',
 ];
 
-const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
+const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-image';
 
 const getGenAIClient = () =>
   new GoogleGenAI({

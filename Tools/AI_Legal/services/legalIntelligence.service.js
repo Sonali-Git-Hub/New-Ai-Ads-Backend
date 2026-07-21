@@ -111,7 +111,7 @@ export const analyzeCaseDetails = async (rawText, currentData = {}, language = '
     const response = await vertexService.AskVertexRaw(prompt, {
       maxOutputTokens: 3000,
       temperature: 0.1,
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
       isJson: true,
     });
 
@@ -192,7 +192,7 @@ export const analyzeDocumentContent = async (content, fileName) => {
     const response = await vertexService.AskVertexRaw(prompt, {
       maxOutputTokens: 1024,
       temperature: 0.1,
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
       isJson: true,
     });
 

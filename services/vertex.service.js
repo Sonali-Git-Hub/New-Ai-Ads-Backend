@@ -91,220 +91,240 @@ const findOrCreateCorpus = async () => {
  * Retrieve search results from Vertex RAG Corpus
  */
 export const retrieveContextFromRag = async (query, topK = 8, category = 'LEGAL') => {
-
-    try {
-        const lower = (query || "").toLowerCase().trim();
-        const pureFillers = [
-            'hi', 'hello', 'hii', 'hey', 'thanks', 'thank you', 'okay', 'ok',
-            'great', 'awesome', 'happy to help', 'see you', 'bye', 'goodbye',
-            'hope this helps', 'no problem', 'you are welcome', 'got it',
-            'sure', 'alright', 'noted', 'understood'
-        ];
-        if (pureFillers.some(f => lower === f) || lower.length < 3) {
-            logger.info(`[Vertex RAG] Skipping retrieval for greeting/short filler query: "${query}"`);
-            return null;
-        }
-
-        const corpusId = await findOrCreateCorpus();
-        if (!corpusId) {
-            logger.warn("[Vertex RAG] Retrieval skipped: No Corpus ID.");
-            return null;
-        }
-
-        const projectId = process.env.GCP_PROJECT_ID;
-        const location = process.env.GCP_LOCATION || 'us-central1';
-
-        if (!projectId) {
-            logger.error("[Vertex RAG] Retrieval failed: GCP_PROJECT_ID not set in environment.");
-            return null;
-        }
-
-        // ✅ DIAGNOSTIC: Print exactly what we're querying against
-        logger.info(`[RAG-RETRIEVE] ══════════════════════════════════════════`);
-        logger.info(`[RAG-RETRIEVE] Project  : ${projectId}`);
-        logger.info(`[RAG-RETRIEVE] Location : ${location}`);
-        logger.info(`[RAG-RETRIEVE] CorpusID : ${corpusId}`);
-        logger.info(`[RAG-RETRIEVE] Query    : "${query}"`);
-        logger.info(`[RAG-RETRIEVE] TopK     : ${topK} | Category: ${category}`);
-        logger.info(`[RAG-RETRIEVE] ══════════════════════════════════════════`);
-
-        const client = await auth.getClient();
-        const token = await client.getAccessToken();
-
-        // --- V1BETA1 RETRIEVAL ---
-        const retrieveUrl = `https://${location}-aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/${location}:retrieveContexts`;
-
-        const corpusName = `projects/${projectId}/locations/${location}/ragCorpora/${corpusId}`;
-
-        // Retrieve up to 100 chunks if specialized category filtering is enabled to avoid category starvation
-        const retrievalTopK = (category && category !== 'GENERAL') ? 100 : topK;
-
-        const payload = {
-            vertexRagStore: {
-                ragCorpora: [corpusName]
-            },
-            query: {
-                text: query,
-                similarityTopK: retrievalTopK
-            }
-        };
-
-        const response = await axios.post(retrieveUrl, payload, {
-            headers: { Authorization: `Bearer ${token.token}`, 'Content-Type': 'application/json' }
-        });
-
-        const contexts = response.data?.contexts?.contexts || [];
-        logger.info(`[RAG-RETRIEVE] Vertex returned ${contexts.length} chunk(s) for query: "${query}"`);
-        if (contexts.length === 0) {
-            logger.warn(`[RAG-RETRIEVE] ⚠️ EMPTY RESULT — Vertex found 0 chunks. Check: corpus location matches GCP_LOCATION, corpus has indexed files, and query is relevant.`);
-            return null;
-        }
-
-        // Apply Confidence Logic
-        const validContexts = contexts.filter(c => {
-            console.log(`[RAG DEBUG] Chunk distance: ${c.distance}`);
-            if (c.distance === undefined || c.distance === null) return true;
-            return c.distance < 0.99; // Relaxed threshold for better coverage
-        });
-
-        const Knowledge = (await import('../models/Knowledge.model.js')).default;
-
-        const sources = [];
-        const retrievedTexts = [];
-
-        for (const context of validContexts) {
-            const gcsUri = context.sourceUri;
-            let doc = null;
-            if (gcsUri) {
-                // Normalize GCS URIs to support both gs:// and https:// formats
-                let normalizedGcs = gcsUri;
-                let normalizedHttp = gcsUri;
-                if (gcsUri.startsWith('gs://')) {
-                    const pathParts = gcsUri.replace('gs://', '').split('/');
-                    const bucket = pathParts[0];
-                    const filepath = pathParts.slice(1).join('/');
-                    normalizedHttp = `https://storage.googleapis.com/${bucket}/${filepath}`;
-                } else if (gcsUri.startsWith('https://storage.googleapis.com/')) {
-                    const pathParts = gcsUri.replace('https://storage.googleapis.com/', '').split('/');
-                    const bucket = pathParts[0];
-                    const filepath = pathParts.slice(1).join('/');
-                    normalizedGcs = `gs://${bucket}/${filepath}`;
-                }
-
-                doc = await Knowledge.findOne({
-                    $or: [
-                        { gcsUri: normalizedGcs },
-                        { gcsUri: normalizedHttp }
-                    ]
-                });
-
-                // Fallback: search by filename matching
-                if (!doc) {
-                    const filenameFromUri = decodeURIComponent(gcsUri.split('/').pop());
-                    const cleanFilename = filenameFromUri.replace(/^\d+-/, ''); // strip leading timestamp
-                    doc = await Knowledge.findOne({
-                        $or: [
-                            { filename: cleanFilename },
-                            { filename: filenameFromUri }
-                        ]
-                    });
-                }
-            }
-
-            console.log(`[RAG DEBUG] Chunk Source: ${gcsUri || 'N/A'} | DB Doc: ${doc ? 'FOUND' : 'NOT_IN_DB'} | DB Category: ${doc?.category || 'NONE'} | Requested: ${category}`);
-
-            // Enforce category checks - but with intelligent fallbacks
-            let chunkCategory = doc?.category || null;
-
-            // If doc not found in DB, try to infer category from GCS path subfolder
-            if (!chunkCategory && gcsUri) {
-                const uriPath = gcsUri.toLowerCase();
-                if (uriPath.includes('/aiadasset/')) chunkCategory = 'AIADASSET';
-                else if (uriPath.includes('/legal/')) chunkCategory = 'LEGAL';
-                else if (uriPath.includes('/finance/')) chunkCategory = 'FINANCE';
-                else if (uriPath.includes('/general/')) chunkCategory = 'GENERAL';
-                else chunkCategory = 'GENERAL'; // default for old docs without subfolder
-                if (chunkCategory) {
-                    console.log(`[RAG DEBUG] Inferred category from GCS path: ${chunkCategory}`);
-                }
-            }
-
-            // Skip chunks that don't match the requested category
-            if (chunkCategory !== category) {
-                console.log(`[RAG DEBUG] Skipping chunk: category '${chunkCategory}' does not match requested '${category}'`);
-                continue;
-            }
-
-
-            if (!context.text || context.text.trim().length === 0) continue;
-
-            // Build source info from doc if found, otherwise use sensible defaults
-            let sourceName = doc?.filename || (gcsUri ? gcsUri.split('/').pop() : 'Knowledge Resource');
-            let sourceUrl = doc?.sourceUrl || '';
-
-            if (sourceUrl) {
-                try {
-                    const urlObj = new URL(sourceUrl);
-                    sourceName = urlObj.hostname.replace('www.', '');
-                } catch (e) {
-                    sourceName = doc?.filename || "Knowledge Resource";
-                }
-            }
-
-            sources.push({
-                title: sourceName,
-                url: sourceUrl || 'https://aisa24.com/',
-                snippet: context.text ? context.text.substring(0, 150) + '...' : '',
-                document_title: sourceName,
-                source_type: doc ? 'KNOWLEDGE_BASE' : 'RAG_CORPUS',
-                chunk_id: `chunk_${Date.now()}_${Math.random()}`
-            });
-
-            const citation = sourceUrl ? `[Ref: ${sourceName}]` : `[Knowledge Base]`;
-            retrievedTexts.push(`${citation}\n${context.text}`);
-        }
-
-        if (retrievedTexts.length === 0) {
-            logger.info(`[Vertex RAG] No matching documents found for category: ${category}`);
-            return null;
-        }
-
-        // Deduplicate sources aggressively by Title (since URLs might be internal GCS paths)
-        const uniqueSources = [];
-        const seenTitles = new Set();
-        for (const source of sources) {
-            if (!seenTitles.has(source.title)) {
-                uniqueSources.push(source);
-                seenTitles.add(source.title);
-            }
-        }
-
-        if (uniqueSources.length === 0) {
-            uniqueSources.push({
-                title: "Unified Web Options",
-                url: "https://aisa24.com/",
-                snippet: "Official information about AISA and UWO services.",
-                document_title: "Unified Web Options",
-                source_type: "URL",
-                chunk_id: `default_${Date.now()}`
-            });
-        }
-
-        const template = configService.getConfig('RAG_CONTEXT_TEMPLATE', 'Use this context: {retrieved_text}');
-        const slicedTexts = retrievedTexts.slice(0, topK);
-        const ragContext = template.replace('{retrieved_text}', slicedTexts.join('\n\n'));
-
-        logger.info(`[Vertex RAG] Chunks: ${validContexts.length} | Unique Sources: ${uniqueSources.length}`);
-        // Return max 3 sources to keep the UI clean as requested by the user
-        return { text: ragContext, sources: uniqueSources.slice(0, 3) };
-
-    } catch (error) {
-        logger.error(`[Vertex RAG] Retrieval Error: ${error.response?.data?.error?.message || error.message}`);
-        return null;
-
+  try {
+    const lower = (query || '').toLowerCase().trim();
+    const pureFillers = [
+      'hi',
+      'hello',
+      'hii',
+      'hey',
+      'thanks',
+      'thank you',
+      'okay',
+      'ok',
+      'great',
+      'awesome',
+      'happy to help',
+      'see you',
+      'bye',
+      'goodbye',
+      'hope this helps',
+      'no problem',
+      'you are welcome',
+      'got it',
+      'sure',
+      'alright',
+      'noted',
+      'understood',
+    ];
+    if (pureFillers.some(f => lower === f) || lower.length < 3) {
+      logger.info(`[Vertex RAG] Skipping retrieval for greeting/short filler query: "${query}"`);
+      return null;
     }
-};
 
+    const corpusId = await findOrCreateCorpus();
+    if (!corpusId) {
+      logger.warn('[Vertex RAG] Retrieval skipped: No Corpus ID.');
+      return null;
+    }
+
+    const projectId = process.env.GCP_PROJECT_ID;
+    const location = process.env.GCP_LOCATION || 'us-central1';
+
+    if (!projectId) {
+      logger.error('[Vertex RAG] Retrieval failed: GCP_PROJECT_ID not set in environment.');
+      return null;
+    }
+
+    // ✅ DIAGNOSTIC: Print exactly what we're querying against
+    logger.info(`[RAG-RETRIEVE] ══════════════════════════════════════════`);
+    logger.info(`[RAG-RETRIEVE] Project  : ${projectId}`);
+    logger.info(`[RAG-RETRIEVE] Location : ${location}`);
+    logger.info(`[RAG-RETRIEVE] CorpusID : ${corpusId}`);
+    logger.info(`[RAG-RETRIEVE] Query    : "${query}"`);
+    logger.info(`[RAG-RETRIEVE] TopK     : ${topK} | Category: ${category}`);
+    logger.info(`[RAG-RETRIEVE] ══════════════════════════════════════════`);
+
+    const client = await auth.getClient();
+    const token = await client.getAccessToken();
+
+    // --- V1BETA1 RETRIEVAL ---
+    const retrieveUrl = `https://${location}-aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/${location}:retrieveContexts`;
+
+    const corpusName = `projects/${projectId}/locations/${location}/ragCorpora/${corpusId}`;
+
+    // Retrieve up to 100 chunks if specialized category filtering is enabled to avoid category starvation
+    const retrievalTopK = category && category !== 'GENERAL' ? 100 : topK;
+
+    const payload = {
+      vertexRagStore: {
+        ragCorpora: [corpusName],
+      },
+      query: {
+        text: query,
+        similarityTopK: retrievalTopK,
+      },
+    };
+
+    const response = await axios.post(retrieveUrl, payload, {
+      headers: { Authorization: `Bearer ${token.token}`, 'Content-Type': 'application/json' },
+    });
+
+    const contexts = response.data?.contexts?.contexts || [];
+    logger.info(`[RAG-RETRIEVE] Vertex returned ${contexts.length} chunk(s) for query: "${query}"`);
+    if (contexts.length === 0) {
+      logger.warn(
+        `[RAG-RETRIEVE] ⚠️ EMPTY RESULT — Vertex found 0 chunks. Check: corpus location matches GCP_LOCATION, corpus has indexed files, and query is relevant.`
+      );
+      return null;
+    }
+
+    // Apply Confidence Logic
+    const validContexts = contexts.filter(c => {
+      console.log(`[RAG DEBUG] Chunk distance: ${c.distance}`);
+      if (c.distance === undefined || c.distance === null) return true;
+      return c.distance < 0.99; // Relaxed threshold for better coverage
+    });
+
+    const Knowledge = (await import('../models/Knowledge.model.js')).default;
+
+    const sources = [];
+    const retrievedTexts = [];
+
+    for (const context of validContexts) {
+      const gcsUri = context.sourceUri;
+      let doc = null;
+      if (gcsUri) {
+        // Normalize GCS URIs to support both gs:// and https:// formats
+        let normalizedGcs = gcsUri;
+        let normalizedHttp = gcsUri;
+        if (gcsUri.startsWith('gs://')) {
+          const pathParts = gcsUri.replace('gs://', '').split('/');
+          const bucket = pathParts[0];
+          const filepath = pathParts.slice(1).join('/');
+          normalizedHttp = `https://storage.googleapis.com/${bucket}/${filepath}`;
+        } else if (gcsUri.startsWith('https://storage.googleapis.com/')) {
+          const pathParts = gcsUri.replace('https://storage.googleapis.com/', '').split('/');
+          const bucket = pathParts[0];
+          const filepath = pathParts.slice(1).join('/');
+          normalizedGcs = `gs://${bucket}/${filepath}`;
+        }
+
+        doc = await Knowledge.findOne({
+          $or: [{ gcsUri: normalizedGcs }, { gcsUri: normalizedHttp }],
+        });
+
+        // Fallback: search by filename matching
+        if (!doc) {
+          const filenameFromUri = decodeURIComponent(gcsUri.split('/').pop());
+          const cleanFilename = filenameFromUri.replace(/^\d+-/, ''); // strip leading timestamp
+          doc = await Knowledge.findOne({
+            $or: [{ filename: cleanFilename }, { filename: filenameFromUri }],
+          });
+        }
+      }
+
+      console.log(
+        `[RAG DEBUG] Chunk Source: ${gcsUri || 'N/A'} | DB Doc: ${doc ? 'FOUND' : 'NOT_IN_DB'} | DB Category: ${doc?.category || 'NONE'} | Requested: ${category}`
+      );
+
+      // Enforce category checks - but with intelligent fallbacks
+      let chunkCategory = doc?.category || null;
+
+      // If doc not found in DB, try to infer category from GCS path subfolder
+      if (!chunkCategory && gcsUri) {
+        const uriPath = gcsUri.toLowerCase();
+        if (uriPath.includes('/aiadasset/')) chunkCategory = 'AIADASSET';
+        else if (uriPath.includes('/legal/')) chunkCategory = 'LEGAL';
+        else if (uriPath.includes('/finance/')) chunkCategory = 'FINANCE';
+        else if (uriPath.includes('/general/')) chunkCategory = 'GENERAL';
+        else chunkCategory = 'GENERAL'; // default for old docs without subfolder
+        if (chunkCategory) {
+          console.log(`[RAG DEBUG] Inferred category from GCS path: ${chunkCategory}`);
+        }
+      }
+
+      // Skip chunks that don't match the requested category
+      if (chunkCategory !== category) {
+        console.log(
+          `[RAG DEBUG] Skipping chunk: category '${chunkCategory}' does not match requested '${category}'`
+        );
+        continue;
+      }
+
+      if (!context.text || context.text.trim().length === 0) continue;
+
+      // Build source info from doc if found, otherwise use sensible defaults
+      let sourceName = doc?.filename || (gcsUri ? gcsUri.split('/').pop() : 'Knowledge Resource');
+      let sourceUrl = doc?.sourceUrl || '';
+
+      if (sourceUrl) {
+        try {
+          const urlObj = new URL(sourceUrl);
+          sourceName = urlObj.hostname.replace('www.', '');
+        } catch (e) {
+          sourceName = doc?.filename || 'Knowledge Resource';
+        }
+      }
+
+      sources.push({
+        title: sourceName,
+        url: sourceUrl || 'https://aisa24.com/',
+        snippet: context.text ? context.text.substring(0, 150) + '...' : '',
+        document_title: sourceName,
+        source_type: doc ? 'KNOWLEDGE_BASE' : 'RAG_CORPUS',
+        chunk_id: `chunk_${Date.now()}_${Math.random()}`,
+      });
+
+      const citation = sourceUrl ? `[Ref: ${sourceName}]` : `[Knowledge Base]`;
+      retrievedTexts.push(`${citation}\n${context.text}`);
+    }
+
+    if (retrievedTexts.length === 0) {
+      logger.info(`[Vertex RAG] No matching documents found for category: ${category}`);
+      return null;
+    }
+
+    // Deduplicate sources aggressively by Title (since URLs might be internal GCS paths)
+    const uniqueSources = [];
+    const seenTitles = new Set();
+    for (const source of sources) {
+      if (!seenTitles.has(source.title)) {
+        uniqueSources.push(source);
+        seenTitles.add(source.title);
+      }
+    }
+
+    if (uniqueSources.length === 0) {
+      uniqueSources.push({
+        title: 'Unified Web Options',
+        url: 'https://aisa24.com/',
+        snippet: 'Official information about AISA and UWO services.',
+        document_title: 'Unified Web Options',
+        source_type: 'URL',
+        chunk_id: `default_${Date.now()}`,
+      });
+    }
+
+    const template = configService.getConfig(
+      'RAG_CONTEXT_TEMPLATE',
+      'Use this context: {retrieved_text}'
+    );
+    const slicedTexts = retrievedTexts.slice(0, topK);
+    const ragContext = template.replace('{retrieved_text}', slicedTexts.join('\n\n'));
+
+    logger.info(
+      `[Vertex RAG] Chunks: ${validContexts.length} | Unique Sources: ${uniqueSources.length}`
+    );
+    // Return max 3 sources to keep the UI clean as requested by the user
+    return { text: ragContext, sources: uniqueSources.slice(0, 3) };
+  } catch (error) {
+    logger.error(
+      `[Vertex RAG] Retrieval Error: ${error.response?.data?.error?.message || error.message}`
+    );
+    return null;
+  }
+};
 
 /**
  * Combined RAG Detection and Query Rewriting
@@ -333,7 +353,7 @@ export const analyzeRAGRequirements = async query => {
     const rewriteResult = await AskVertexRaw(rewritePrompt, {
       maxOutputTokens: 200,
       temperature: 0.2,
-      modelOverride: 'gemini-2.5-flash',
+      modelOverride: 'gemini-3.5-flash',
     });
 
     const rewrittenQuery = rewriteResult.trim().replace(/^["']|["']$/g, '') || query;
@@ -381,30 +401,47 @@ export const detectRAGNeed = async query => {
       'understood',
     ];
 
-
-        if (pureFillers.some(f => lower === f) || query.length < 3) {
-            return false;
-        }
-
-        // 2. STRICT KEYWORD MATCHING: Only trigger RAG for AISA, AI MALL, UWO, AI Ads, and specific features
-        const ragKeywords = [
-            'aisa', 'ai mall', 'uwo', 'feature', 'pricing', 'plan', 'mall', 'refund', 'policy', 'capabilities',
-            'ai ad', 'aiads', 'campaign', 'calendar', 'calender', 'brand', 'workspace', 'social media', 'studio', 'post', 'rag'
-        ];
-        const hasRagKeyword = ragKeywords.some(k => lower.includes(k));
-
-        if (hasRagKeyword) {
-            logger.info(`[RAG-Detector] Keyword match triggered RAG for: "${query}"`);
-            return true;
-        }
-
-        // 3. DEFAULT: Use Normal Chat for everything else
-        return false;
-    } catch (error) {
-        logger.error(`[RAG-Detector] Error: ${error.message}`);
-        return false;
-
+    if (pureFillers.some(f => lower === f) || query.length < 3) {
+      return false;
     }
+
+    // 2. STRICT KEYWORD MATCHING: Only trigger RAG for AISA, AI MALL, UWO, AI Ads, and specific features
+    const ragKeywords = [
+      'aisa',
+      'ai mall',
+      'uwo',
+      'feature',
+      'pricing',
+      'plan',
+      'mall',
+      'refund',
+      'policy',
+      'capabilities',
+      'ai ad',
+      'aiads',
+      'campaign',
+      'calendar',
+      'calender',
+      'brand',
+      'workspace',
+      'social media',
+      'studio',
+      'post',
+      'rag',
+    ];
+    const hasRagKeyword = ragKeywords.some(k => lower.includes(k));
+
+    if (hasRagKeyword) {
+      logger.info(`[RAG-Detector] Keyword match triggered RAG for: "${query}"`);
+      return true;
+    }
+
+    // 3. DEFAULT: Use Normal Chat for everything else
+    return false;
+  } catch (error) {
+    logger.error(`[RAG-Detector] Error: ${error.message}`);
+    return false;
+  }
 };
 
 /**
@@ -412,443 +449,500 @@ export const detectRAGNeed = async query => {
  * This is used by CashFlow, QueryRewrite, RAG Detector etc.
  */
 export const AskVertexRaw = async (prompt, options = {}) => {
-
-    try {
-        if (!generativeModel && !genAIInstance && !vertexAI) {
-            throw new Error('No AI model initialized. Check GEMINI_API_KEY or GCP_PROJECT_ID in .env');
-        }
-
-        // Dynamically inject Brand Memory if workspaceId/userId is present or in context
-        let activeWorkspaceId = options.workspaceId;
-        if (!activeWorkspaceId) {
-            try {
-                const { getActiveWorkspaceId } = await import('../utils/context.js');
-                activeWorkspaceId = getActiveWorkspaceId();
-            } catch (e) {}
-        }
-        if (!activeWorkspaceId && (options.userId || options.user?.id)) {
-            try {
-                const mongoose = (await import('mongoose')).default;
-                const ws = await mongoose.model('SocialAgentWorkspace').findOne({ userId: options.userId || options.user?.id });
-                if (ws) activeWorkspaceId = ws._id.toString();
-            } catch (e) {}
-        }
-        if (activeWorkspaceId) {
-            try {
-                const { getBrandMemoryContext } = await import('./brandMemory.service.js');
-                const brandMemory = await getBrandMemoryContext(activeWorkspaceId);
-                if (brandMemory && !prompt.includes('CENTRALIZED BRAND DNA KNOWLEDGE')) {
-                    prompt = brandMemory + "\n" + prompt;
-                }
-            } catch (e) {}
-        }
-
-        let model;
-
-        // Always create a fresh, simple model without heavy system instructions
-        // This avoids issues with system instruction format incompatibilities
-        // Map virtual model names to real available Vertex/GenAI models
-        const modelMap = {
-            'gemini-2.5-flash': 'gemini-2.5-flash',
-            'gemini-2.5-flash-image': 'gemini-2.5-flash',
-            'gemini-2.5-pro': 'gemini-2.5-pro'
-        };
-
-        const rawModelName = options.modelOverride || modelName;
-        const selectedModelName = modelMap[rawModelName] || rawModelName;
-        logger.info(`[AskVertexRaw] Mapping: ${rawModelName} -> ${selectedModelName}`);
-
-        if (useVertexAI && vertexAI) {
-            // Use Vertex AI with fresh model
-            const { HarmCategory, HarmBlockThreshold } = await import('@google-cloud/vertexai');
-            model = vertexAI.getGenerativeModel({
-                model: selectedModelName,
-                safetySettings: [
-                    { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH }
-                ],
-                generationConfig: {
-                    maxOutputTokens: options.maxOutputTokens || 4096,
-                    temperature: options.temperature || 0.7,
-                    ...(options.isJson && { responseMimeType: "application/json" })
-                },
-                tools: options.useSearch ? [{ googleSearch: {} }] : [],
-                ...(options.systemInstruction && { systemInstruction: options.systemInstruction })
-            });
-        } else if (genAIInstance) {
-            // Use Gemini API (API key mode)
-            model = genAIInstance.getGenerativeModel({
-                model: selectedModelName,
-                generationConfig: {
-                    maxOutputTokens: options.maxOutputTokens || 4096,
-                    temperature: options.temperature || 0.7,
-                    ...(options.isJson && { responseMimeType: "application/json" })
-                },
-                tools: options.useSearch ? [{ googleSearch: {} }] : [],
-                ...(options.systemInstruction && { systemInstruction: options.systemInstruction })
-            });
-        } else {
-            throw new Error('AI model instance not available');
-        }
-
-        let result;
-        try {
-            result = await model.generateContent({
-                contents: [{ role: 'user', parts: [{ text: prompt }] }]
-            });
-        } catch (execErr) {
-            if (execErr.message.includes("404") || execErr.message.includes("NOT_FOUND")) {
-                logger.warn(`[AskVertexRaw] Execution failed for ${selectedModelName}. Retrying with gemini-2.5-flash.`);
-                const fallbackModel = genAIInstance.getGenerativeModel({
-                    model: 'gemini-2.5-flash',
-                    generationConfig: {
-                        maxOutputTokens: options.maxOutputTokens || 4096,
-                        temperature: options.temperature || 0.7,
-                        ...(options.isJson && { responseMimeType: "application/json" })
-                    }
-                });
-                result = await fallbackModel.generateContent({
-                    contents: [{ role: 'user', parts: [{ text: prompt }] }]
-                });
-            } else {
-                throw execErr;
-            }
-        }
-
-        // Handle both @google-cloud/vertexai and @google/generative-ai response formats
-        const response = result.response || result;
-        const candidate = response.candidates?.[0];
-
-        let text = '';
-        if (typeof response.text === 'function') {
-            text = response.text();
-        } else if (candidate?.content?.parts?.[0]?.text) {
-            text = candidate.content.parts[0].text;
-        } else if (response?.text && typeof response.text === 'string') {
-            text = response.text;
-        }
-
-        // Extract Search Grounding Sources if present
-        let sources = [];
-        if (options.useSearch && candidate?.groundingMetadata) {
-            const gm = candidate.groundingMetadata;
-
-            // Format sources from grounded snippets or search entries
-            if (gm.searchEntryPoint?.htmlContent) {
-                // This is a special part of the response that contains the search UI HTML if requested
-            }
-
-            if (gm.groundingChunks || gm.searchEntryMetadata) {
-                // Vertex AI usually provides groundingChunks with detailed citations
-                const chunks = gm.groundingChunks || [];
-                sources = chunks.map(chunk => {
-                    if (chunk.web) {
-                        return {
-                            title: chunk.web.title || "Search Result",
-                            url: chunk.web.uri,
-                            snippet: "" // Snippets are usually in the text itself via citations
-                        };
-                    }
-                    return null;
-                }).filter(Boolean);
-            }
-        }
-
-        if (options.returnSources) {
-            return { text, sources };
-        }
-
-        return text;
-    } catch (err) {
-        // Log full error details for debugging
-        logger.error(`[AskVertexRaw] FULL ERROR: ${err.message}`);
-        if (err.stack) logger.debug(`[AskVertexRaw] Stack Trace: ${err.stack}`);
-
-        // Try OpenAI fallback if Vertex/Gemini authentication/init fails
-        const isAuthOrInitError = err.message.includes("authenticate") ||
-            err.message.includes("credential") ||
-            err.message.includes("GoogleAuth") ||
-            err.message.includes("not initialized") ||
-            err.message.includes("model initialized") ||
-            err.message.includes("API key") ||
-            err.message.includes("not available");
-
-        if (isAuthOrInitError && process.env.OPENAI_API_KEY) {
-            logger.warn(`[AskVertexRaw] Vertex AI Auth/Init failed. Falling back to OpenAI (gpt-4o)...`);
-            try {
-                const openaiService = await import('./openai.service.js');
-                const response = await openaiService.askOpenAI(prompt, null, {
-                    jsonMode: options.isJson,
-                    temperature: options.temperature || 0.7
-                });
-                return response;
-            } catch (openAiErr) {
-                logger.error(`[AskVertexRaw] OpenAI fallback failed: ${openAiErr.message}`);
-                throw openAiErr;
-            }
-        }
-
-        if ((err.message.includes("404") || err.message.includes("NOT_FOUND")) && !options.isFallback) {
-            logger.warn(`[AskVertexRaw] Model ${options.modelOverride || modelName} not found in asia-south1. Check model availability.`);
-            // Do NOT fallback to gemini-1.5-pro — not available in asia-south1
-            throw err;
-        }
-
-        throw err;
-
+  try {
+    if (!generativeModel && !genAIInstance && !vertexAI) {
+      throw new Error('No AI model initialized. Check GEMINI_API_KEY or GCP_PROJECT_ID in .env');
     }
+
+    // Dynamically inject Brand Memory if workspaceId/userId is present or in context
+    let activeWorkspaceId = options.workspaceId;
+    if (!activeWorkspaceId) {
+      try {
+        const { getActiveWorkspaceId } = await import('../utils/context.js');
+        activeWorkspaceId = getActiveWorkspaceId();
+      } catch (e) {}
+    }
+    if (!activeWorkspaceId && (options.userId || options.user?.id)) {
+      try {
+        const mongoose = (await import('mongoose')).default;
+        const ws = await mongoose
+          .model('SocialAgentWorkspace')
+          .findOne({ userId: options.userId || options.user?.id });
+        if (ws) activeWorkspaceId = ws._id.toString();
+      } catch (e) {}
+    }
+    if (activeWorkspaceId) {
+      try {
+        const { getBrandMemoryContext } = await import('./brandMemory.service.js');
+        const brandMemory = await getBrandMemoryContext(activeWorkspaceId);
+        if (brandMemory && !prompt.includes('CENTRALIZED BRAND DNA KNOWLEDGE')) {
+          prompt = brandMemory + '\n' + prompt;
+        }
+      } catch (e) {}
+    }
+
+    let model;
+
+    // Always create a fresh, simple model without heavy system instructions
+    // This avoids issues with system instruction format incompatibilities
+    // Map virtual model names to real available Vertex/GenAI models
+    const modelMap = {
+      'gemini-3.5-flash': 'gemini-3.5-flash',
+      'gemini-2.5-flash': 'gemini-3.5-flash',
+      'gemini-2.5-flash-image': 'gemini-2.5-flash-image',
+      'gemini-2.5-pro': 'gemini-2.5-pro',
+    };
+
+    const rawModelName = options.modelOverride || modelName;
+    const selectedModelName = modelMap[rawModelName] || rawModelName;
+    logger.info(`[AskVertexRaw] Mapping: ${rawModelName} -> ${selectedModelName}`);
+
+    if (useVertexAI && vertexAI) {
+      // Use Vertex AI with fresh model
+      const { HarmCategory, HarmBlockThreshold } = await import('@google-cloud/vertexai');
+      model = vertexAI.getGenerativeModel({
+        model: selectedModelName,
+        safetySettings: [
+          {
+            category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+            threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+          },
+        ],
+        generationConfig: {
+          maxOutputTokens: options.maxOutputTokens || 4096,
+          temperature: options.temperature || 0.7,
+          ...(options.isJson && { responseMimeType: 'application/json' }),
+        },
+        tools: options.useSearch ? [{ googleSearch: {} }] : [],
+        ...(options.systemInstruction && { systemInstruction: options.systemInstruction }),
+      });
+    } else if (genAIInstance) {
+      // Use Gemini API (API key mode)
+      model = genAIInstance.getGenerativeModel({
+        model: selectedModelName,
+        generationConfig: {
+          maxOutputTokens: options.maxOutputTokens || 4096,
+          temperature: options.temperature || 0.7,
+          ...(options.isJson && { responseMimeType: 'application/json' }),
+        },
+        tools: options.useSearch ? [{ googleSearch: {} }] : [],
+        ...(options.systemInstruction && { systemInstruction: options.systemInstruction }),
+      });
+    } else {
+      throw new Error('AI model instance not available');
+    }
+
+    let result;
+    try {
+      result = await model.generateContent({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      });
+    } catch (execErr) {
+      if (execErr.message.includes('404') || execErr.message.includes('NOT_FOUND')) {
+        logger.warn(
+          `[AskVertexRaw] Execution failed for ${selectedModelName}. Retrying with gemini-3.5-flash.`
+        );
+        const fallbackModel = genAIInstance.getGenerativeModel({
+          model: 'gemini-3.5-flash',
+          generationConfig: {
+            maxOutputTokens: options.maxOutputTokens || 4096,
+            temperature: options.temperature || 0.7,
+            ...(options.isJson && { responseMimeType: 'application/json' }),
+          },
+        });
+        result = await fallbackModel.generateContent({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        });
+      } else {
+        throw execErr;
+      }
+    }
+
+    // Handle both @google-cloud/vertexai and @google/generative-ai response formats
+    const response = result.response || result;
+    const candidate = response.candidates?.[0];
+
+    let text = '';
+    if (typeof response.text === 'function') {
+      text = response.text();
+    } else if (candidate?.content?.parts?.[0]?.text) {
+      text = candidate.content.parts[0].text;
+    } else if (response?.text && typeof response.text === 'string') {
+      text = response.text;
+    }
+
+    // Extract Search Grounding Sources if present
+    let sources = [];
+    if (options.useSearch && candidate?.groundingMetadata) {
+      const gm = candidate.groundingMetadata;
+
+      // Format sources from grounded snippets or search entries
+      if (gm.searchEntryPoint?.htmlContent) {
+        // This is a special part of the response that contains the search UI HTML if requested
+      }
+
+      if (gm.groundingChunks || gm.searchEntryMetadata) {
+        // Vertex AI usually provides groundingChunks with detailed citations
+        const chunks = gm.groundingChunks || [];
+        sources = chunks
+          .map(chunk => {
+            if (chunk.web) {
+              return {
+                title: chunk.web.title || 'Search Result',
+                url: chunk.web.uri,
+                snippet: '', // Snippets are usually in the text itself via citations
+              };
+            }
+            return null;
+          })
+          .filter(Boolean);
+      }
+    }
+
+    if (options.returnSources) {
+      return { text, sources };
+    }
+
+    return text;
+  } catch (err) {
+    // Log full error details for debugging
+    logger.error(`[AskVertexRaw] FULL ERROR: ${err.message}`);
+    if (err.stack) logger.debug(`[AskVertexRaw] Stack Trace: ${err.stack}`);
+
+    // Try OpenAI fallback if Vertex/Gemini authentication/init fails
+    const isAuthOrInitError =
+      err.message.includes('authenticate') ||
+      err.message.includes('credential') ||
+      err.message.includes('GoogleAuth') ||
+      err.message.includes('not initialized') ||
+      err.message.includes('model initialized') ||
+      err.message.includes('API key') ||
+      err.message.includes('not available');
+
+    if (isAuthOrInitError && process.env.OPENAI_API_KEY) {
+      logger.warn(`[AskVertexRaw] Vertex AI Auth/Init failed. Falling back to OpenAI (gpt-4o)...`);
+      try {
+        const openaiService = await import('./openai.service.js');
+        const response = await openaiService.askOpenAI(prompt, null, {
+          jsonMode: options.isJson,
+          temperature: options.temperature || 0.7,
+        });
+        return response;
+      } catch (openAiErr) {
+        logger.error(`[AskVertexRaw] OpenAI fallback failed: ${openAiErr.message}`);
+        throw openAiErr;
+      }
+    }
+
+    if ((err.message.includes('404') || err.message.includes('NOT_FOUND')) && !options.isFallback) {
+      logger.warn(
+        `[AskVertexRaw] Model ${options.modelOverride || modelName} not found in location. Check model availability.`
+      );
+      throw err;
+    }
+
+    throw err;
+  }
 };
 
 export const askVertex = async (prompt, context = null, options = {}) => {
-
-    let { systemInstruction, images, documents } = options;
-    try {
-        if (!generativeModel && !genAIInstance && !vertexAI) {
-            throw new Error('Google AI services are not initialized: GCP_PROJECT_ID is missing, commented out, or unavailable in the environment configuration.');
-        }
-
-        // Dynamically inject Brand Memory if workspaceId/userId is present or in context
-        let activeWorkspaceId = options.workspaceId;
-        if (!activeWorkspaceId) {
-            try {
-                const { getActiveWorkspaceId } = await import('../utils/context.js');
-                activeWorkspaceId = getActiveWorkspaceId();
-            } catch (e) {}
-        }
-        if (!activeWorkspaceId && (options.userId || options.user?.id)) {
-            try {
-                const mongoose = (await import('mongoose')).default;
-                const ws = await mongoose.model('SocialAgentWorkspace').findOne({ userId: options.userId || options.user?.id });
-                if (ws) activeWorkspaceId = ws._id.toString();
-            } catch (e) {}
-        }
-        if (activeWorkspaceId) {
-            try {
-                const { getBrandMemoryContext } = await import('./brandMemory.service.js');
-                const brandMemory = await getBrandMemoryContext(activeWorkspaceId);
-                if (brandMemory && (!systemInstruction || !systemInstruction.includes('CENTRALIZED BRAND DNA KNOWLEDGE')) && !prompt.includes('CENTRALIZED BRAND DNA KNOWLEDGE')) {
-                    if (systemInstruction) {
-                        systemInstruction = brandMemory + "\n" + systemInstruction;
-                    } else {
-                        prompt = brandMemory + "\n" + prompt;
-                    }
-                }
-            } catch (e) {}
-        }
-
-        // Inject Brand Identity if no specific instructions provided
-        const currentDate = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short' });
-        const dateContext = `\n[System Context - Current Date & Time: Today is ${currentDate} (India Standard Time).]\n`;
-
-        const isLegal = options.mode === 'LEGAL_TOOLKIT' || (systemInstruction && systemInstruction.includes('LEGAL_TOOLKIT'));
-
-        if (!systemInstruction) {
-            systemInstruction = configService.getFullSystemInstruction() + (isLegal ? "" : dateContext);
-        } else {
-            // Append date context even to custom instructions for reference
-            systemInstruction = systemInstruction + (isLegal ? "" : dateContext);
-        }
-
-        // Add User Name context if provided
-        if (options.userName) {
-            systemInstruction += `\n[System Context - User Identity: The user's name is ${options.userName}. Acknowledge or address them by name naturally if appropriate, without repeating this system context block in your response.]\n`;
-        }
-
-        let finalPrompt = prompt;
-        // Combine context with prompt if available (if not using system instruction to carry context)
-        if (context) {
-            finalPrompt = `CONTEXT:\n${context}\n\nUSER QUESTION:\n${prompt}`;
-        }
-
-        let model = generativeModel; // Default model
-
-
-        // 1. Dynamic Model Creation (if systemInstruction is provided)
-        // This is crucial for "File Conversion" mode where specific JSON output instructions are needed.
-        const modelMap = {
-            'gemini-2.5-flash': 'gemini-2.5-flash',
-            'gemini-2.5-flash-image': 'gemini-2.5-flash',
-            'gemini-2.5-pro': 'gemini-2.5-pro'
-        };
-
-        const rawModelName = options.modelOverride || modelName;
-        const selectedModelName = modelMap[rawModelName] || rawModelName;
-
-        if (selectedModelName && genAIInstance) {
-            logger.info(`[VERTEX] Mapping: ${rawModelName} -> ${selectedModelName} (with System Instruction)`);
-            model = genAIInstance.getGenerativeModel({
-                model: selectedModelName,
-                safetySettings: [
-                    { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
-                    { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
-                    { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
-                    { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH }
-                ],
-                generationConfig: {
-                    maxOutputTokens: 4096,
-                    responseMimeType: (systemInstruction && (systemInstruction.includes("JSON") || options.isJson)) ? "application/json" : "text/plain"
-                },
-                systemInstruction: systemInstruction,
-                tools: options.useSearch ? [{ googleSearch: {} }] : []
-            });
-        }
-
-        logger.info(`[VERTEX] Sending request to Gemini (Context: ${!!context}, Images: ${images?.length || 0})...`);
-
-        // 2. Prepare Parts (Text + Images + Documents)
-        let parts = [{ text: finalPrompt }];
-
-        if (images && images.length > 0) {
-            const imageParts = images.flatMap(img => [
-                { text: `[Attached Image Name: ${img.name || 'image'}]` },
-                {
-                    inlineData: {
-                        data: img.base64Data,
-                        mimeType: img.mimeType || 'image/png'
-                    }
-                }
-            ]);
-            // Prepend images to the prompt
-            parts = [...imageParts, ...parts];
-        }
-
-        if (documents && documents.length > 0) {
-            const documentParts = documents.flatMap(doc => [
-                { text: `[Attached Document Name: ${doc.name || 'document'}]` },
-                {
-                    inlineData: {
-                        data: doc.base64Data,
-                        mimeType: doc.mimeType || 'application/pdf'
-                    }
-                }
-            ]);
-            // Prepend documents to the prompt
-            parts = [...documentParts, ...parts];
-        }
-
-        // 3. Generate Content
-        let contents = [];
-        if (options.history && Array.isArray(options.history)) {
-            let lastRole = null;
-            options.history.forEach(h => {
-                const role = h.role === 'assistant' || h.role === 'model' ? 'model' : 'user';
-                if (role !== lastRole) {
-                    contents.push({
-                        role: role,
-                        parts: Array.isArray(h.parts) ? h.parts.map(p => typeof p === 'string' ? { text: p } : p) : [{ text: h.content || h.text || "" }]
-                    });
-                    lastRole = role;
-                }
-            });
-            if (lastRole === 'user') {
-                contents.pop();
-            }
-        }
-        contents.push({ role: 'user', parts });
-
-        let result;
-        try {
-            result = await model.generateContent({ contents });
-        } catch (execErr) {
-            if ((execErr.message.includes("404") || execErr.message.includes("NOT_FOUND")) && selectedModelName !== 'gemini-2.5-flash') {
-                logger.warn(`[VERTEX] Execution failed for ${selectedModelName}. Retrying with gemini-2.5-flash.`);
-                const fallbackModel = genAIInstance.getGenerativeModel({
-                    model: 'gemini-2.5-flash',
-                    systemInstruction: systemInstruction,
-                    generationConfig: { maxOutputTokens: 4096 }
-                });
-                result = await fallbackModel.generateContent({ contents });
-            } else {
-                throw execErr;
-            }
-        }
-        const response = await result.response;
-        const candidate = response.candidates?.[0];
-
-        let text = '';
-        if (typeof response.text === 'function') {
-            text = response.text();
-        } else if (candidate?.content?.parts?.[0]?.text) {
-            text = candidate.content.parts[0].text;
-        } else {
-            logger.warn(`[VERTEX] Unexpected response format: ${JSON.stringify(response)}`);
-            text = "No response generated.";
-        }
-
-        // 4. JSON Parsing Attempt (If mode expects JSON)
-        if (options.mode === 'FILE_CONVERSION' || (systemInstruction && systemInstruction.includes('JSON'))) {
-            text = text.replace(/```json\s*|\s*```/g, '').trim();
-        }
-
-        // 5. Extract Search Grounding Sources
-        let sources = [];
-        if (options.useSearch && candidate?.groundingMetadata) {
-            const gm = candidate.groundingMetadata;
-            const chunks = gm.groundingChunks || [];
-            sources = chunks.map(chunk => {
-                if (chunk.web) {
-                    return {
-                        title: chunk.web.title || "Google Search Source",
-                        url: chunk.web.uri
-                    };
-                }
-                return null;
-            }).filter(Boolean);
-        }
-
-        logger.info(`[VERTEX] Response received successfully (${text.length} chars).`);
-
-        if (options.returnSources) {
-            return { text, sources };
-        }
-        return text;
-
-    } catch (error) {
-        logger.error(`[VERTEX] Error: ${error.message}`);
-        if (error.stack) logger.debug(`[VERTEX] Stack: ${error.stack}`);
-
-        // Try OpenAI fallback if Vertex/Gemini authentication/init fails
-        const isAuthOrInitError = error.message.includes("authenticate") ||
-            error.message.includes("credential") ||
-            error.message.includes("GoogleAuth") ||
-            error.message.includes("not initialized") ||
-            error.message.includes("initialized") ||
-            error.message.includes("API key") ||
-            error.message.includes("not available");
-
-        if (isAuthOrInitError && process.env.OPENAI_API_KEY) {
-            logger.warn(`[VERTEX] Vertex AI Auth/Init failed. Falling back to OpenAI (gpt-4o)...`);
-            try {
-                const openaiService = await import('./openai.service.js');
-                const response = await openaiService.askOpenAI(prompt, context, {
-                    systemInstruction: systemInstruction,
-                    userName: options.userName,
-                    mode: options.mode || 'LEGAL_TOOLKIT',
-                    image: options.images?.[0], // simple conversion if any
-                    jsonMode: options.isJson || (systemInstruction && systemInstruction.includes("JSON"))
-                });
-                return response;
-            } catch (openAiErr) {
-                logger.error(`[VERTEX] OpenAI fallback failed: ${openAiErr.message}`);
-            }
-        }
-
-        // Specific error for model not found 
-        if ((error.message.includes("404") || error.message.includes("NOT_FOUND")) && !options.isFallback) {
-            logger.warn(`[VERTEX] Model ${modelName} NOT_FOUND in asia-south1. Check model availability.`);
-            // Do NOT fallback to gemini-1.5-pro — not available in asia-south1
-            throw error;
-        }
-
-        // Fallback for safety blocks or specific quota issues
-        if (error.message.includes("SAFETY")) {
-            return "I cannot fulfill this request due to safety guidelines.";
-        }
-        if (error.message.includes("429") || error.message.includes("Quota")) {
-            return "The AI system is currently receiving too many requests. Please wait a moment and try again.";
-        }
-        throw error;
-
+  let { systemInstruction, images, documents } = options;
+  try {
+    if (!generativeModel && !genAIInstance && !vertexAI) {
+      throw new Error(
+        'Google AI services are not initialized: GCP_PROJECT_ID is missing, commented out, or unavailable in the environment configuration.'
+      );
     }
+
+    // Dynamically inject Brand Memory if workspaceId/userId is present or in context
+    let activeWorkspaceId = options.workspaceId;
+    if (!activeWorkspaceId) {
+      try {
+        const { getActiveWorkspaceId } = await import('../utils/context.js');
+        activeWorkspaceId = getActiveWorkspaceId();
+      } catch (e) {}
+    }
+    if (!activeWorkspaceId && (options.userId || options.user?.id)) {
+      try {
+        const mongoose = (await import('mongoose')).default;
+        const ws = await mongoose
+          .model('SocialAgentWorkspace')
+          .findOne({ userId: options.userId || options.user?.id });
+        if (ws) activeWorkspaceId = ws._id.toString();
+      } catch (e) {}
+    }
+    if (activeWorkspaceId) {
+      try {
+        const { getBrandMemoryContext } = await import('./brandMemory.service.js');
+        const brandMemory = await getBrandMemoryContext(activeWorkspaceId);
+        if (
+          brandMemory &&
+          (!systemInstruction || !systemInstruction.includes('CENTRALIZED BRAND DNA KNOWLEDGE')) &&
+          !prompt.includes('CENTRALIZED BRAND DNA KNOWLEDGE')
+        ) {
+          if (systemInstruction) {
+            systemInstruction = brandMemory + '\n' + systemInstruction;
+          } else {
+            prompt = brandMemory + '\n' + prompt;
+          }
+        }
+      } catch (e) {}
+    }
+
+    // Inject Brand Identity if no specific instructions provided
+    const currentDate = new Date().toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      dateStyle: 'full',
+      timeStyle: 'short',
+    });
+    const dateContext = `\n[System Context - Current Date & Time: Today is ${currentDate} (India Standard Time).]\n`;
+
+    const isLegal =
+      options.mode === 'LEGAL_TOOLKIT' ||
+      (systemInstruction && systemInstruction.includes('LEGAL_TOOLKIT'));
+
+    if (!systemInstruction) {
+      systemInstruction = configService.getFullSystemInstruction() + (isLegal ? '' : dateContext);
+    } else {
+      // Append date context even to custom instructions for reference
+      systemInstruction = systemInstruction + (isLegal ? '' : dateContext);
+    }
+
+    // Add User Name context if provided
+    if (options.userName) {
+      systemInstruction += `\n[System Context - User Identity: The user's name is ${options.userName}. Acknowledge or address them by name naturally if appropriate, without repeating this system context block in your response.]\n`;
+    }
+
+    let finalPrompt = prompt;
+    // Combine context with prompt if available (if not using system instruction to carry context)
+    if (context) {
+      finalPrompt = `CONTEXT:\n${context}\n\nUSER QUESTION:\n${prompt}`;
+    }
+
+    let model = generativeModel; // Default model
+
+    // 1. Dynamic Model Creation (if systemInstruction is provided)
+    // Map virtual model names to real available Vertex/GenAI models
+    const modelMap = {
+      'gemini-3.5-flash': 'gemini-3.5-flash',
+      'gemini-2.5-flash': 'gemini-3.5-flash',
+      'gemini-2.5-flash-image': 'gemini-2.5-flash-image',
+      'gemini-2.5-pro': 'gemini-2.5-pro',
+    };
+
+    const rawModelName = options.modelOverride || modelName;
+    const selectedModelName = modelMap[rawModelName] || rawModelName;
+
+    if (selectedModelName && genAIInstance) {
+      logger.info(
+        `[VERTEX] Mapping: ${rawModelName} -> ${selectedModelName} (with System Instruction)`
+      );
+      model = genAIInstance.getGenerativeModel({
+        model: selectedModelName,
+        safetySettings: [
+          {
+            category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+            threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+          },
+          {
+            category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+            threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+          },
+          {
+            category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+            threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+          },
+          {
+            category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+            threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+          },
+        ],
+        generationConfig: {
+          maxOutputTokens: 4096,
+          responseMimeType:
+            systemInstruction && (systemInstruction.includes('JSON') || options.isJson)
+              ? 'application/json'
+              : 'text/plain',
+        },
+        systemInstruction: systemInstruction,
+        tools: options.useSearch ? [{ googleSearch: {} }] : [],
+      });
+    }
+
+    logger.info(
+      `[VERTEX] Sending request to Gemini (Context: ${!!context}, Images: ${images?.length || 0})...`
+    );
+
+    // 2. Prepare Parts (Text + Images + Documents)
+    let parts = [{ text: finalPrompt }];
+
+    if (images && images.length > 0) {
+      const imageParts = images.flatMap(img => [
+        { text: `[Attached Image Name: ${img.name || 'image'}]` },
+        {
+          inlineData: {
+            data: img.base64Data,
+            mimeType: img.mimeType || 'image/png',
+          },
+        },
+      ]);
+      // Prepend images to the prompt
+      parts = [...imageParts, ...parts];
+    }
+
+    if (documents && documents.length > 0) {
+      const documentParts = documents.flatMap(doc => [
+        { text: `[Attached Document Name: ${doc.name || 'document'}]` },
+        {
+          inlineData: {
+            data: doc.base64Data,
+            mimeType: doc.mimeType || 'application/pdf',
+          },
+        },
+      ]);
+      // Prepend documents to the prompt
+      parts = [...documentParts, ...parts];
+    }
+
+    // 3. Generate Content
+    let contents = [];
+    if (options.history && Array.isArray(options.history)) {
+      let lastRole = null;
+      options.history.forEach(h => {
+        const role = h.role === 'assistant' || h.role === 'model' ? 'model' : 'user';
+        if (role !== lastRole) {
+          contents.push({
+            role: role,
+            parts: Array.isArray(h.parts)
+              ? h.parts.map(p => (typeof p === 'string' ? { text: p } : p))
+              : [{ text: h.content || h.text || '' }],
+          });
+          lastRole = role;
+        }
+      });
+      if (lastRole === 'user') {
+        contents.pop();
+      }
+    }
+    contents.push({ role: 'user', parts });
+
+    let result;
+    try {
+      result = await model.generateContent({ contents });
+    } catch (execErr) {
+      if (
+        (execErr.message.includes('404') || execErr.message.includes('NOT_FOUND')) &&
+        selectedModelName !== 'gemini-3.5-flash'
+      ) {
+        logger.warn(
+          `[VERTEX] Execution failed for ${selectedModelName}. Retrying with gemini-3.5-flash.`
+        );
+        const fallbackModel = genAIInstance.getGenerativeModel({
+          model: 'gemini-3.5-flash',
+          systemInstruction: systemInstruction,
+          generationConfig: { maxOutputTokens: 4096 },
+        });
+        result = await fallbackModel.generateContent({ contents });
+      } else {
+        throw execErr;
+      }
+    }
+    const response = await result.response;
+    const candidate = response.candidates?.[0];
+
+    let text = '';
+    if (typeof response.text === 'function') {
+      text = response.text();
+    } else if (candidate?.content?.parts?.[0]?.text) {
+      text = candidate.content.parts[0].text;
+    } else {
+      logger.warn(`[VERTEX] Unexpected response format: ${JSON.stringify(response)}`);
+      text = 'No response generated.';
+    }
+
+    // 4. JSON Parsing Attempt (If mode expects JSON)
+    if (
+      options.mode === 'FILE_CONVERSION' ||
+      (systemInstruction && systemInstruction.includes('JSON'))
+    ) {
+      text = text.replace(/```json\s*|\s*```/g, '').trim();
+    }
+
+    // 5. Extract Search Grounding Sources
+    let sources = [];
+    if (options.useSearch && candidate?.groundingMetadata) {
+      const gm = candidate.groundingMetadata;
+      const chunks = gm.groundingChunks || [];
+      sources = chunks
+        .map(chunk => {
+          if (chunk.web) {
+            return {
+              title: chunk.web.title || 'Google Search Source',
+              url: chunk.web.uri,
+            };
+          }
+          return null;
+        })
+        .filter(Boolean);
+    }
+
+    logger.info(`[VERTEX] Response received successfully (${text.length} chars).`);
+
+    if (options.returnSources) {
+      return { text, sources };
+    }
+    return text;
+  } catch (error) {
+    logger.error(`[VERTEX] Error: ${error.message}`);
+    if (error.stack) logger.debug(`[VERTEX] Stack: ${error.stack}`);
+
+    // Try OpenAI fallback if Vertex/Gemini authentication/init fails
+    const isAuthOrInitError =
+      error.message.includes('authenticate') ||
+      error.message.includes('credential') ||
+      error.message.includes('GoogleAuth') ||
+      error.message.includes('not initialized') ||
+      error.message.includes('initialized') ||
+      error.message.includes('API key') ||
+      error.message.includes('not available');
+
+    if (isAuthOrInitError && process.env.OPENAI_API_KEY) {
+      logger.warn(`[VERTEX] Vertex AI Auth/Init failed. Falling back to OpenAI (gpt-4o)...`);
+      try {
+        const openaiService = await import('./openai.service.js');
+        const response = await openaiService.askOpenAI(prompt, context, {
+          systemInstruction,
+          images,
+          documents,
+          history: options.history,
+          jsonMode: options.isJson,
+          temperature: options.temperature || 0.7,
+        });
+        return response;
+      } catch (openAiErr) {
+        logger.error(`[VERTEX] OpenAI fallback failed: ${openAiErr.message}`);
+        throw openAiErr;
+      }
+    }
+
+    // Specific error for model not found
+    if (
+      (error.message.includes('404') || error.message.includes('NOT_FOUND')) &&
+      !options.isFallback
+    ) {
+      logger.warn(`[VERTEX] Model ${modelName} NOT_FOUND in location. Check model availability.`);
+      throw error;
+    }
+
+    // Fallback for safety blocks or specific quota issues
+    if (error.message.includes('SAFETY')) {
+      return 'I cannot fulfill this request due to safety guidelines.';
+    }
+    if (error.message.includes('429') || error.message.includes('Quota')) {
+      return 'The AI system is currently receiving too many requests. Please wait a moment and try again.';
+    }
+    throw error;
+  }
 };
 
 /**
