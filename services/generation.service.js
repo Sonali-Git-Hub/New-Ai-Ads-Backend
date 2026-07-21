@@ -1497,7 +1497,8 @@ const generateSinglePlatformPost = async (
   singlePlatform,
   payload,
   brand,
-  imageContextBlock
+  imageContextBlock,
+  sharedImageUrl = null
 ) => {
   const {
     contentType,
@@ -1629,7 +1630,10 @@ const generateSinglePlatformPost = async (
   let finalImageUrl = null;
 
   if (shouldGenerateImage) {
-    if (uploadedFiles && uploadedFiles.length > 0) {
+    if (sharedImageUrl) {
+      console.log(`[ManualGen] Reusing shared generated image URL: ${sharedImageUrl}`);
+      finalImageUrl = sharedImageUrl;
+    } else if (uploadedFiles && uploadedFiles.length > 0) {
       const firstFile = uploadedFiles[0];
       const isLogo =
         firstFile.filename?.toLowerCase().includes('logo') ||
@@ -1771,24 +1775,33 @@ export const generateManualPost = async (workspaceId, payload) => {
     }
   }
 
-  if (platformsList.length === 1) {
-    return await generateSinglePlatformPost(
+  const posts = [];
+  let sharedImageUrl = null;
+
+  for (const p of platformsList) {
+    const post = await generateSinglePlatformPost(
       workspaceId,
-      platformsList[0],
+      p,
       payload,
       brand,
-      imageContextBlock
+      imageContextBlock,
+      sharedImageUrl
     );
+    if (post && post.primaryAssetId) {
+      try {
+        const { default: GeneratedAsset } = await import('../models/GeneratedAsset.js');
+        const asset = await GeneratedAsset.findById(post.primaryAssetId);
+        if (asset && asset.gcsUrl) {
+          sharedImageUrl = asset.gcsUrl;
+        }
+      } catch (e) {
+        console.error('[ManualGen] Failed to retrieve shared image URL:', e);
+      }
+    }
+    posts.push(post);
   }
 
-  // Generate for all platforms in parallel
-  const posts = await Promise.all(
-    platformsList.map(p =>
-      generateSinglePlatformPost(workspaceId, p, payload, brand, imageContextBlock)
-    )
-  );
-
-  return posts;
+  return platformsList.length === 1 ? posts[0] : posts;
 };
 
 // const mockMediaGeneration = async () => "https://storage.googleapis.com/social_media_agent_assets/mock/ai_post.png"; // Removed for isolation

@@ -43,46 +43,52 @@ router.get('/proxy', async (req, res) => {
   try {
     // 1. If it's a GCS URL, use the Storage SDK for authenticated/optimized access
     if (url.includes('storage.googleapis.com')) {
-      const rawParts = url.split('storage.googleapis.com/')[1];
+      try {
+        const rawParts = url.split('storage.googleapis.com/')[1];
 
-      // Safety guard: malformed or missing GCS path
-      if (!rawParts) {
-        return res.status(400).send('Invalid GCS URL â€” missing bucket/object path');
+        // Safety guard: malformed or missing GCS path
+        if (!rawParts) {
+          return res.status(400).send('Invalid GCS URL — missing bucket/object path');
+        }
+
+        const bucketInUrl = rawParts.split('/')[0];
+        let fileName = rawParts.split('/').slice(1).join('/');
+
+        // Strip any query parameters strictly from the filename to accurately locate the object in GCS
+        fileName = fileName.split('?')[0];
+
+        const bucket = storage.bucket(bucketInUrl);
+        const file = bucket.file(fileName);
+
+        const [exists] = await file.exists();
+        if (!exists) {
+          return res.status(404).send('File not found in GCS');
+        }
+
+        const [metadata] = await file.getMetadata();
+        res.setHeader('Content-Type', metadata.contentType || 'application/octet-stream');
+        res.setHeader('Content-Length', metadata.size);
+        res.setHeader('Cache-Control', 'public, max-age=31536000');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+
+        file.createReadStream().pipe(res);
+        return;
+      } catch (gcsErr) {
+        console.warn(
+          `[Media Proxy] GCS SDK query failed (${gcsErr.message}) — falling back to axios proxy...`
+        );
       }
-
-      const bucketInUrl = rawParts.split('/')[0];
-      let fileName = rawParts.split('/').slice(1).join('/');
-
-      // Strip any query parameters strictly from the filename to accurately locate the object in GCS
-      fileName = fileName.split('?')[0];
-
-      const bucket = storage.bucket(bucketInUrl);
-      const file = bucket.file(fileName);
-
-      const [exists] = await file.exists();
-      if (!exists) {
-        return res.status(404).send('File not found in GCS');
-      }
-
-      const [metadata] = await file.getMetadata();
-      res.setHeader('Content-Type', metadata.contentType || 'application/octet-stream');
-      res.setHeader('Content-Length', metadata.size);
-      res.setHeader('Cache-Control', 'public, max-age=31536000');
-      res.setHeader('Access-Control-Allow-Origin', '*');
-
-      file.createReadStream().pipe(res);
     }
-    // 2. If it's a generic external URL (scraped logo, etc.), use axios to proxy & bypass CORS
-    else {
-      const axios = (await import('axios')).default;
-      const response = await axios.get(url, { responseType: 'stream', timeout: 8000 });
 
-      res.setHeader('Content-Type', response.headers['content-type'] || 'image/png');
-      res.setHeader('Cache-Control', 'public, max-age=31536000');
-      res.setHeader('Access-Control-Allow-Origin', '*');
+    // 2. Generic HTTP proxy (for external URLs or GCS SDK fallbacks)
+    const axios = (await import('axios')).default;
+    const response = await axios.get(url, { responseType: 'stream', timeout: 8000 });
 
-      response.data.pipe(res);
-    }
+    res.setHeader('Content-Type', response.headers['content-type'] || 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=31536000');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+
+    response.data.pipe(res);
   } catch (error) {
     console.error('[Media Proxy] Error proxying file:', error.message);
     if (!res.headersSent) {
